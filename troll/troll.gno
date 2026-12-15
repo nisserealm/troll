@@ -6,14 +6,17 @@ import (
 	"chain/runtime"
 	"strconv"
 	"strings"
+
+	"gno.land/p/nt/grc20/v0"
+	"gno.land/p/nt/seqid/v0"
+	"gno.land/r/nt/grc20reg/v0"
 )
 
 const (
 	templateID = "creatorcoin/v1"
-	realmPath  = "gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/troll"
+	realmPath  = "gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll"
 	supply     = int64(21000)
 	decimals   = 0
-	maxName     = 32
 	maxCoinName = 16
 	minSymbol  = 2
 	maxSymbol  = 6
@@ -22,73 +25,44 @@ const (
 	mintFee    = int64(11000000)
 	poorFee    = int64(400000)
 	poorCoins  = int64(7)
-	bagFee     = int64(1000000)
 	basket     = int64(200)
 	otherGrant = int64(100)
 	maxPicks   = 10
-	maxOthers  = 8
 	cohort     = 9
-	maxContent = 8
-	maxPosts   = 40
-	maxLine    = 240
-	maxMail    = 30
 	maxBook    = 40
-	frameRows  = 80
-	frameCols  = 100
 	// Buy and sell limits move in steps of 0.1 gnot.
 	priceStep = int64(100000)
-	// One "year" of the growth path. 1000 blocks is for gnodev.
-	// A one-second chain year is 31536000 blocks. Change this before onyx.
-	yearBlocks = int64(1000)
+	// Chain blocks are about 3 seconds. 28800 blocks is one day.
+	// Steps of +20%: 3 days, then 3 weeks, then 12 months, then one year forever.
+	stepDay   = int64(28800)
+	stepWeek  = int64(201600)
+	stepMonth = int64(864000)
+	stepYear  = int64(10368000)
 )
 
 type Space struct {
 	Creator  address
 	Name     string
-	Handle   string
 	CoinName string
 	Symbol   string
 	Art      string
-	Skin     string
 	Height   int64
 }
 
 var spaces []Space
 
-type Member struct {
-	Symbol string
-	Held   []string
-	Amount []int64
-}
-
-var members []Member
 var poolSymbol []string
 var poolAmount []int64
 
-type Balance struct {
-	Owner  address
+type coinBook struct {
 	Symbol string
-	Amount int64
+	Path   string
+	Token  *grc20.Token
+	Ledger *grc20.PrivateLedger
 }
 
-var balances []Balance
-
-type grant struct {
-	Symbol  string
-	Owner   address
-	Spender address
-	Amount  int64
-}
-
-var allowances []grant
-
-type grc struct {
-	Symbol string
-	Name   string
-	Supply int64
-}
-
-var minted []grc
+var books []coinBook
+var nextTokenID seqid.ID
 var poolGnot int64
 var pathHeight int64
 var accrued int64
@@ -98,65 +72,13 @@ var coinBonus []int64
 var coinOut []int64
 var burnedAmt []int64
 
-type Bag struct {
-	Owner address
-	Slots int
+type Talk struct {
+	From  string
+	About string
+	Text  string
 }
 
-var bags []Bag
-
-type Note struct {
-	Symbol string
-	Text   string
-}
-
-type Mark struct {
-	Symbol string
-	Row    int
-	Col    int
-	Text   string
-}
-
-type Board struct {
-	Symbol string
-	Open   bool
-	Price  int64
-}
-
-type Message struct {
-	Symbol string
-	Author address
-	Text   string
-}
-
-type Stall struct {
-	Symbol string
-	Coin   int64
-	Gnot   int64
-}
-
-var notes []Note
-var sheet []Mark
-var boards []Board
-var posts []Message
-var stalls []Stall
-
-type Mailbox struct {
-	Symbol string
-	Public string
-	Locked string
-}
-
-type Letter struct {
-	To     string
-	From   string
-	Sender string
-	Body   string
-	Paid   bool
-}
-
-var mailboxes []Mailbox
-var letters []Letter
+var talk []Talk
 
 type Order struct {
 	ID     int64
@@ -171,15 +93,16 @@ type Order struct {
 var book []Order
 var nextOrder int64 = 1
 
-func Setup(cur realm, name, handle, coinName, symbol, art, want, public, locked, skin string) {
-	openSpace(name, handle, coinName, symbol, art, want, public, locked, skin, false)
+func Setup(cur realm, name, coinName, symbol, art string) {
+	openSpace(cur, name, coinName, symbol, art, false)
 }
 
-func Join(cur realm, name, handle, coinName, symbol, art, want, public, locked, skin string) {
-	openSpace(name, handle, coinName, symbol, art, want, public, locked, skin, true)
+func Join(cur realm, name, coinName, symbol, art string) {
+	openSpace(cur, name, coinName, symbol, art, true)
 }
 
-func openSpace(name, handle, coinName, symbol, art, want, public, locked, skin string, poor bool) {
+func openSpace(cur realm, name, coinName, symbol, art string, poor bool) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	if mintedBy(caller) {
 		panic("address already minted")
@@ -195,7 +118,6 @@ func openSpace(name, handle, coinName, symbol, art, want, public, locked, skin s
 	name = strings.TrimSpace(name)
 	coinName = strings.TrimSpace(coinName)
 	symbol = normalizeSymbol(symbol)
-	handle = cleanHandle(handle)
 	art = cleanArt(art)
 
 	if name == "" || len(name) > maxCoinName {
@@ -214,17 +136,12 @@ func openSpace(name, handle, coinName, symbol, art, want, public, locked, skin s
 	spaces = append(spaces, Space{
 		Creator:  caller,
 		Name:     name,
-		Handle:   handle,
 		CoinName: coinName,
 		Symbol:   symbol,
 		Art:      art,
-		Skin:     storedSkin(skin),
 		Height:   runtime.ChainHeight(),
 	})
-	public = cleanB64(public, 43, 44)
-	locked = cleanB64(locked, 80, 200)
-	mailboxes = append(mailboxes, Mailbox{symbol, public, locked})
-	joinPool(symbol, want, caller, poor)
+	joinPool(cur, symbol, caller, poor)
 
 	chain.Emit(
 		"Register",
@@ -286,20 +203,8 @@ func renderOne(sp *Space) string {
 	out += "supply: " + strconv.Itoa(int(supply)) + "\n"
 	out += "decimals: " + strconv.Itoa(decimals) + "\n"
 	out += "template: " + templateID + "\n"
-	if sp.Handle != "" {
-		out += "x: " + sp.Handle + "\n"
-	}
 	out += "creator: " + sp.Creator.String() + "\n"
 	out += "grc20: " + tokenID(sp.Symbol) + "\n"
-	skin := ""
-	ink := ""
-	skin, ink = unpackSkin(sp.Skin)
-	if sp.Skin == "" && strings.Contains(sp.Art, "very coin") {
-		skin = "dog"
-		ink = cleanInk("", skin)
-	}
-	out += "skin: " + skin + "\n"
-	out += "ink: " + ink + "\n"
 	out += "height: " + strconv.FormatInt(sp.Height, 10) + "\n"
 	out += renderPoolQuote(sp.Symbol)
 	out += renderWallet(sp.Symbol)
@@ -586,6 +491,38 @@ func mustTick(price int64) {
 	}
 }
 
+func mustDirect() {
+	if runtime.PreviousRealm().PkgPath() != "" {
+		panic("direct call only")
+	}
+}
+
+func reservedGnot() int64 {
+	n := int64(0)
+	for i := 0; i < len(book); i++ {
+		if book[i].Bid && book[i].Lock > 0 {
+			n += book[i].Lock
+		}
+	}
+	return n
+}
+
+func realmGnot() int64 {
+	b := banker.NewBanker(banker.BankerTypeRealmSend)
+	return coinAmount(b.GetCoins(runtime.CurrentRealm().Address()), "ugnot")
+}
+
+func mustPoolPay(amount int64) {
+	if amount <= 0 {
+		panic("bad amount")
+	}
+	have := realmGnot()
+	hold := reservedGnot()
+	if have < hold || have-hold < amount {
+		panic("pool cannot pay")
+	}
+}
+
 func ugnotSent() int64 {
 	sent := banker.OriginSend()
 	got := int64(0)
@@ -597,7 +534,7 @@ func ugnotSent() int64 {
 	return got
 }
 
-func joinPool(symbol, want string, caller address, poor bool) {
+func joinPool(cur realm, symbol string, caller address, poor bool) {
 	poolSymbol = append(poolSymbol, symbol)
 	poolAmount = append(poolAmount, supply)
 	coinBonus = append(coinBonus, 0)
@@ -606,35 +543,26 @@ func joinPool(symbol, want string, caller address, poor bool) {
 	if pathHeight == 0 {
 		pathHeight = runtime.ChainHeight()
 	}
-	mintGRC(symbol)
+	mintGRC(cur, symbol)
 	if poor {
 		if poolBalance(symbol) < poorCoins {
 			panic("pool short")
 		}
 		withdraw(symbol, poorCoins)
-		members = append(members, Member{Symbol: symbol, Held: []string{symbol}, Amount: []int64{poorCoins}})
 		credit(caller, symbol, poorCoins)
 		return
 	}
-	_ = want
 	held, amts := planBasket(symbol)
-	if kindsHeld(caller)+newKinds(caller, held) > slotsOf(caller) {
-		panic("wallet full")
-	}
 	for i := 0; i < len(held); i++ {
 		withdraw(held[i], amts[i])
 	}
-	members = append(members, Member{
-		Symbol: symbol,
-		Held:   held,
-		Amount: amts,
-	})
 	for i := 0; i < len(held); i++ {
 		credit(caller, held[i], amts[i])
 	}
 }
 
 func Buy(cur realm, symbol string, amount int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	have := poolBalance(symbol)
@@ -645,9 +573,6 @@ func Buy(cur realm, symbol string, amount int64) {
 	sent := ugnotSent()
 	if sent < cost {
 		panic("not enough gnot")
-	}
-	if balanceOf(caller, symbol) == 0 && kindsHeld(caller) >= slotsOf(caller) {
-		panic("wallet full")
 	}
 	settleBuy(symbol, have, amount)
 	withdraw(symbol, amount)
@@ -665,6 +590,7 @@ func Buy(cur realm, symbol string, amount int64) {
 }
 
 func Sell(cur realm, symbol string, amount int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if poolIndex(symbol) < 0 {
@@ -675,6 +601,7 @@ func Sell(cur realm, symbol string, amount int64) {
 	}
 	fundGuide()
 	payout := quoteSellCoin(symbol, amount)
+	mustPoolPay(payout)
 	b := banker.NewBanker(banker.BankerTypeRealmSend)
 	realmAddr := runtime.CurrentRealm().Address()
 	if coinAmount(b.GetCoins(realmAddr), "ugnot") < payout {
@@ -694,6 +621,7 @@ func Sell(cur realm, symbol string, amount int64) {
 }
 
 func Burn(cur realm, symbol string, amount int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	i := poolIndex(symbol)
@@ -703,8 +631,7 @@ func Burn(cur realm, symbol string, amount int64) {
 	if amount <= 0 || balanceOf(caller, symbol) < amount {
 		panic("not enough coins")
 	}
-	setBalance(caller, symbol, balanceOf(caller, symbol)-amount)
-	burnedAmt[i] += amount
+	burnCoin(caller, symbol, amount)
 	chain.Emit(
 		"Burn",
 		"symbol", symbol,
@@ -714,6 +641,7 @@ func Burn(cur realm, symbol string, amount int64) {
 }
 
 func Send(cur realm, symbol, to string, amount int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	to = normalizeSymbol(to)
@@ -739,6 +667,7 @@ func Send(cur realm, symbol, to string, amount int64) {
 }
 
 func RedeemExtra(cur realm) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	lines := orderedHoldings(caller)
 	if len(lines) <= maxPicks {
@@ -754,11 +683,9 @@ func RedeemExtra(cur realm) {
 	for i := 0; i < len(extra); i++ {
 		payout += quoteSellCoin(extra[i].Symbol, extra[i].Amount)
 	}
+	mustPoolPay(payout)
 	b := banker.NewBanker(banker.BankerTypeRealmSend)
 	realmAddr := runtime.CurrentRealm().Address()
-	if coinAmount(b.GetCoins(realmAddr), "ugnot") < payout {
-		panic("pool cannot pay")
-	}
 	for i := 0; i < len(extra); i++ {
 		settleSell(extra[i].Symbol, extra[i].Amount)
 		debit(caller, extra[i].Symbol, extra[i].Amount)
@@ -773,63 +700,8 @@ func RedeemExtra(cur realm) {
 	)
 }
 
-func AddContent(cur realm, symbol, text string) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	mustOwn(caller, symbol)
-	text = cleanLine(text)
-	if countNotes(symbol) >= maxContent {
-		panic("content full")
-	}
-	notes = append(notes, Note{symbol, text})
-}
-
-func DropContent(cur realm, symbol string, index int64) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	mustOwn(caller, symbol)
-	seen := int64(0)
-	for i := 0; i < len(notes); i++ {
-		if notes[i].Symbol != symbol {
-			continue
-		}
-		if seen == index {
-			notes = append(notes[:i], notes[i+1:]...)
-			return
-		}
-		seen++
-	}
-	panic("no such line")
-}
-
-func SetLines(cur realm, symbol, patch string) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	mustOwn(caller, symbol)
-	patch = expandBreaks(patch)
-	if strings.TrimSpace(patch) == "" {
-		panic("nothing to write")
-	}
-	recs := strings.Split(patch, "\n")
-	wrote := 0
-	for i := 0; i < len(recs); i++ {
-		if recs[i] == "" {
-			continue
-		}
-		row, col, text, drop := parseMark(recs[i])
-		if drop {
-			dropMark(symbol, row)
-		} else {
-			putMark(symbol, row, col, text)
-		}
-		wrote++
-	}
-	if wrote == 0 {
-		panic("nothing to write")
-	}
-}
-
 func SetArt(cur realm, symbol, art string) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	mustOwn(caller, symbol)
@@ -838,66 +710,30 @@ func SetArt(cur realm, symbol, art string) {
 		panic("unknown coin")
 	}
 	sp.Art = cleanArt(art)
-	clearSheet(symbol)
 }
 
-func clearSheet(symbol string) {
-	var kept []Mark
-	for i := 0; i < len(sheet); i++ {
-		if sheet[i].Symbol != symbol {
-			kept = append(kept, sheet[i])
-		}
+func AddArt(cur realm, symbol, art string) {
+	mustDirect()
+	caller := runtime.OriginCaller()
+	symbol = normalizeSymbol(symbol)
+	mustOwn(caller, symbol)
+	sp := find(symbol)
+	if sp == nil {
+		panic("unknown coin")
 	}
-	sheet = kept
-}
-
-func parseMark(rec string) (int, int, string, bool) {
-	colon := strings.Index(rec, ":")
-	if colon <= 0 {
-		panic("bad line")
+	extra := strings.TrimSpace(cleanArt(art))
+	if extra == "" {
+		panic("nothing to add")
 	}
-	head := rec[:colon]
-	text := rec[colon+1:]
-	rowPart := head
-	col := 0
-	at := strings.Index(head, "@")
-	if at >= 0 {
-		rowPart = head[:at]
-		col = atoi(head[at+1:])
+	body := sp.Art
+	if body != "" {
+		body += "\n"
 	}
-	row := atoi(rowPart)
-	if row < 1 || row > frameRows || col < 0 || col >= frameCols {
-		panic("bad line")
+	body += extra
+	if len(body) > maxArt {
+		panic("art too long")
 	}
-	if text == "" {
-		return row, col, "", true
-	}
-	text = cleanCell(text)
-	if col+len(text) > frameCols {
-		panic("line too wide")
-	}
-	return row, col, text, false
-}
-
-func atoi(s string) int {
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		panic("bad line")
-	}
-	return n
-}
-
-func cleanCell(text string) string {
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		if c < 32 || c > 126 {
-			panic("plain text only")
-		}
-	}
-	if text == "" || len(text) > frameCols {
-		panic("bad line")
-	}
-	return text
+	sp.Art = body
 }
 
 func expandBreaks(s string) string {
@@ -930,133 +766,54 @@ func cleanArt(art string) string {
 	return art
 }
 
-func putMark(symbol string, row, col int, text string) {
-	for i := 0; i < len(sheet); i++ {
-		if sheet[i].Symbol == symbol && sheet[i].Row == row {
-			sheet[i].Col = col
-			sheet[i].Text = text
-			return
-		}
-	}
-	sheet = append(sheet, Mark{symbol, row, col, text})
-}
-
-func dropMark(symbol string, row int) {
-	for i := 0; i < len(sheet); i++ {
-		if sheet[i].Symbol == symbol && sheet[i].Row == row {
-			sheet = append(sheet[:i], sheet[i+1:]...)
-			return
-		}
-	}
-}
-
-func SetBoard(cur realm, symbol string, open int64, price int64) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	mustOwn(caller, symbol)
-	if open != 0 && open != 1 {
-		panic("board is 0 or 1")
-	}
-	if price < 0 || (open == 1 && price < 1) {
-		panic("bad price")
-	}
-	on := open == 1
-	for i := 0; i < len(boards); i++ {
-		if boards[i].Symbol == symbol {
-			boards[i].Open = on
-			boards[i].Price = price
-			return
-		}
-	}
-	boards = append(boards, Board{symbol, on, price})
-}
-
-func Post(cur realm, symbol, text string) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	sp := find(symbol)
-	if sp == nil {
-		panic("unknown coin")
-	}
-	text = cleanLine(text)
-	if sp.Creator == caller {
-		if countNotes(symbol) >= maxContent {
-			panic("board full")
-		}
-		notes = append(notes, Note{symbol, text})
-		chain.Emit("Write", "symbol", symbol, "by", "owner")
-		return
-	}
-	if balanceOf(caller, symbol) < 1 {
-		panic("need one coin")
-	}
-	if countPosts(symbol) >= maxPosts {
-		panic("board full")
-	}
-	debit(caller, symbol, 1)
-	credit(sp.Creator, symbol, 1)
-	posts = append(posts, Message{symbol, caller, text})
-	chain.Emit("Write", "symbol", symbol, "paid", "1", "by", caller.String())
-}
-
-func SetMailbox(cur realm, public, locked string) {
-	caller := runtime.OriginCaller()
-	symbol := ownSymbol(caller)
-	public = cleanB64(public, 43, 44)
-	locked = cleanB64(locked, 80, 200)
-	for i := 0; i < len(mailboxes); i++ {
-		if mailboxes[i].Symbol == symbol {
-			mailboxes[i].Public = public
-			mailboxes[i].Locked = locked
-			return
-		}
-	}
-	mailboxes = append(mailboxes, Mailbox{symbol, public, locked})
-}
-
-func PostMail(cur realm, to, body string) {
+func Say(cur realm, text string) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	from := ownSymbol(caller)
-	to = normalizeSymbol(to)
-	if to == from {
-		panic("not to yourself")
+	about, body := splitAbout(text)
+	body = cleanArt(body)
+	if strings.TrimSpace(body) == "" {
+		panic("nothing to say")
 	}
-	if find(to) == nil {
+	if about != "" && find(about) == nil {
 		panic("unknown coin")
 	}
-	mine := mailboxOf(from)
-	if mine == nil || mailboxOf(to) == nil {
-		panic("no mailbox")
+	if balanceOf(caller, from) < 1 {
+		panic("need one of your coins")
 	}
-	body = cleanB64(body, 40, 1200)
-	if countMail(to) >= maxMail {
-		panic("mailbox full")
+	i := poolIndex(from)
+	if i < 0 {
+		panic("unknown coin")
 	}
-	if balanceOf(caller, to) < 1 {
-		panic("need one of their coins")
-	}
-	hold(caller, to, 1)
-	letters = append(letters, Letter{to, from, mine.Public, body, false})
+	burnCoin(caller, from, 1)
+	talk = append(talk, Talk{from, about, body})
+	chain.Emit("Say", "from", from, "about", about, "burned", "1")
 }
 
-func OpenMail(cur realm) {
-	caller := runtime.OriginCaller()
-	mine := ownSymbol(caller)
-	n := int64(0)
-	for i := 0; i < len(letters); i++ {
-		if letters[i].To == mine && !letters[i].Paid {
-			letters[i].Paid = true
-			n++
-		}
+func splitAbout(text string) (string, string) {
+	raw := strings.TrimSpace(text)
+	low := strings.ToLower(raw)
+	if !strings.HasPrefix(low, "coin:") {
+		return "", raw
 	}
-	if n == 0 {
-		panic("nothing to claim")
+	rest := strings.TrimSpace(raw[len("coin:"):])
+	end := 0
+	for end < len(rest) && rest[end] != ' ' && rest[end] != '\n' && rest[end] != '\t' {
+		end++
 	}
-	release(caller, mine, n)
-	chain.Emit("OpenMail", "symbol", mine, "coins", strconv.FormatInt(n, 10))
+	about := normalizeSymbol(rest[:end])
+	if !validSymbol(about) {
+		panic("bad ticker")
+	}
+	body := ""
+	if end < len(rest) {
+		body = strings.TrimSpace(rest[end:])
+	}
+	return about, body
 }
 
 func Ask(cur realm, symbol string, coins, price int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if find(symbol) == nil {
@@ -1076,6 +833,7 @@ func Ask(cur realm, symbol string, coins, price int64) {
 }
 
 func Bid(cur realm, symbol string, coins, price int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if find(symbol) == nil {
@@ -1102,6 +860,7 @@ func Bid(cur realm, symbol string, coins, price int64) {
 }
 
 func DropOrder(cur realm, id int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	for i := 0; i < len(book); i++ {
 		if book[i].ID != id {
@@ -1122,6 +881,7 @@ func DropOrder(cur realm, id int64) {
 }
 
 func BuyBook(cur realm, symbol string, coins, price int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if find(symbol) == nil {
@@ -1194,12 +954,14 @@ func BuyBook(cur realm, symbol string, coins, price int64) {
 }
 
 func SellBook(cur realm, symbol string, coins, price int64) {
+	mustDirect()
 	caller := runtime.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if coins <= 0 || price <= 0 || balanceOf(caller, symbol) < coins {
 		panic("not enough coins")
 	}
 	mustTick(price)
+	fundGuide()
 	left := coins
 	for left > 0 {
 		idx := pickBid(symbol, caller)
@@ -1215,9 +977,16 @@ func SellBook(cur realm, symbol string, coins, price int64) {
 			break
 		}
 		if unit >= 0 && (bidPrice < 0 || unit > bidPrice) {
-			givePool(caller, symbol, left)
-			left = 0
-			break
+			n := poolSellable(symbol, price, left)
+			if n <= 0 {
+				break
+			}
+			givePool(caller, symbol, n)
+			left -= n
+			if left == 0 {
+				break
+			}
+			continue
 		}
 		room := book[idx].Left
 		if room > left {
@@ -1251,91 +1020,6 @@ func SellBook(cur realm, symbol string, coins, price int64) {
 	chain.Emit("SellBook", "symbol", symbol, "coins", strconv.FormatInt(coins, 10), "price", strconv.FormatInt(price, 10))
 }
 
-func OpenStall(cur realm, symbol string, coins int64) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	mustOwn(caller, symbol)
-	if stallOf(symbol) != nil {
-		panic("stall exists")
-	}
-	if coins <= 0 || balanceOf(caller, symbol) < coins {
-		panic("not enough coins")
-	}
-	sent := ugnotSent()
-	if sent <= 0 {
-		panic("send gnot")
-	}
-	debit(caller, symbol, coins)
-	stalls = append(stalls, Stall{symbol, coins, sent})
-}
-
-func BuyStall(cur realm, symbol string, coins int64) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	st := stallOf(symbol)
-	if st == nil {
-		panic("no stall")
-	}
-	if balanceOf(caller, symbol) == 0 && kindsHeld(caller) >= slotsOf(caller) {
-		panic("wallet full")
-	}
-	cost := stallBuyCost(st.Coin, st.Gnot, coins)
-	sent := ugnotSent()
-	if sent < cost {
-		panic("not enough gnot")
-	}
-	st.Coin -= coins
-	st.Gnot += cost
-	credit(caller, symbol, coins)
-	if sent > cost {
-		pay(caller, sent-cost)
-	}
-}
-
-func SellStall(cur realm, symbol string, coins int64) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	st := stallOf(symbol)
-	if st == nil {
-		panic("no stall")
-	}
-	if coins <= 0 || balanceOf(caller, symbol) < coins {
-		panic("not enough coins")
-	}
-	payout := stallSellPayout(st.Coin, st.Gnot, coins)
-	debit(caller, symbol, coins)
-	st.Coin += coins
-	st.Gnot -= payout
-	pay(caller, payout)
-}
-
-func CloseStall(cur realm, symbol string) {
-	caller := runtime.OriginCaller()
-	symbol = normalizeSymbol(symbol)
-	mustOwn(caller, symbol)
-	st := stallOf(symbol)
-	if st == nil {
-		panic("no stall")
-	}
-	if st.Coin > 0 && balanceOf(caller, symbol) == 0 && kindsHeld(caller) >= slotsOf(caller) {
-		panic("wallet full")
-	}
-	coins := st.Coin
-	gnot := st.Gnot
-	for i := 0; i < len(stalls); i++ {
-		if stalls[i].Symbol == symbol {
-			stalls = append(stalls[:i], stalls[i+1:]...)
-			break
-		}
-	}
-	if coins > 0 {
-		credit(caller, symbol, coins)
-	}
-	if gnot > 0 {
-		pay(caller, gnot)
-	}
-}
-
 func quoteSell(amount int64) int64 {
 	if amount <= 0 || amount > circulating() {
 		panic("bad amount")
@@ -1353,9 +1037,11 @@ func quoteSell(amount int64) int64 {
 func circulating() int64 {
 	vault := runtime.CurrentRealm().Address()
 	total := int64(0)
-	for i := 0; i < len(balances); i++ {
-		if balances[i].Amount > 0 && balances[i].Owner != vault {
-			total += balances[i].Amount
+	for i := 0; i < len(books); i++ {
+		have := books[i].Token.TotalSupply()
+		held := books[i].Token.BalanceOf(vault)
+		if have > held {
+			total += have - held
 		}
 	}
 	for i := 0; i < len(book); i++ {
@@ -1423,28 +1109,19 @@ func guideSteps() int64 {
 	if y <= 0 {
 		return 0
 	}
-	passed := int64(0)
-	steps := int64(0)
-	length := int64(1000)
-	pi := int64(3141)
-	guideMax := int64(31410000)
-	for steps < 40 {
-		if y < passed+length {
-			return steps
-		}
-		passed += length
-		steps++
-		if length >= guideMax {
-			return steps + (y-passed)/guideMax
-		}
-		next := length * pi / 1000
-		if next <= length || next > guideMax {
-			length = guideMax
-		} else {
-			length = next
-		}
+	if y < 3*stepDay {
+		return y / stepDay
 	}
-	return steps
+	y -= 3 * stepDay
+	if y < 3*stepWeek {
+		return 3 + y/stepWeek
+	}
+	y -= 3 * stepWeek
+	if y < 12*stepMonth {
+		return 6 + y/stepMonth
+	}
+	y -= 12 * stepMonth
+	return 18 + y/stepYear
 }
 
 func guideRedeem() int64 {
@@ -1586,11 +1263,7 @@ func keepFor(gnot, c, a int64) int64 {
 	if cush < 0 {
 		cush = 0
 	}
-	y := runtime.ChainHeight() - pathHeight
-	if y < 0 {
-		y = 0
-	}
-	need := back * 20 * y / (100 * yearBlocks)
+	need := back * 20 * guideSteps() / 100
 	ceiling := need + back*20/100
 	if cush < need {
 		return 3
@@ -1815,11 +1488,7 @@ func pathNeed() int64 {
 	if pathHeight == 0 {
 		return 0
 	}
-	y := runtime.ChainHeight() - pathHeight
-	if y < 0 {
-		y = 0
-	}
-	return backingGnot() * 20 * y / (100 * yearBlocks)
+	return backingGnot() * 20 * guideSteps() / 100
 }
 
 func pathCeiling() int64 {
@@ -1853,14 +1522,60 @@ func poolUnitSell(symbol string) int64 {
 	return quoteSellQuoted(symbol, 1)
 }
 
+func poolSellQuote(symbol string, amount int64) int64 {
+	if amount <= 0 || amount > circulating() {
+		return 0
+	}
+	bonus := bonusShare(symbol, amount)
+	payout := amount*unitRedeem() + potShare(amount) + bonus
+	if payout <= 0 {
+		return 0
+	}
+	free := poolGnot - saved - bonusTotal + bonus
+	if payout > free || payout > poolGnot {
+		return 0
+	}
+	have := realmGnot()
+	hold := reservedGnot()
+	if have < hold || have-hold < payout {
+		return 0
+	}
+	return payout
+}
+
+func poolSellable(symbol string, price, max int64) int64 {
+	if price <= 0 || max <= 0 {
+		return 0
+	}
+	c := circulating()
+	if max > c {
+		max = c
+	}
+	if max <= 0 {
+		return 0
+	}
+	lo := int64(1)
+	hi := max
+	best := int64(0)
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		payout := poolSellQuote(symbol, mid)
+		if payout > 0 && payout/mid >= price {
+			best = mid
+			lo = mid + 1
+		} else {
+			hi = mid - 1
+		}
+	}
+	return best
+}
+
 func givePool(caller address, symbol string, n int64) {
 	fundGuide()
 	payout := quoteSellCoin(symbol, n)
+	mustPoolPay(payout)
 	b := banker.NewBanker(banker.BankerTypeRealmSend)
 	realmAddr := runtime.CurrentRealm().Address()
-	if coinAmount(b.GetCoins(realmAddr), "ugnot") < payout {
-		panic("pool cannot pay")
-	}
 	settleSell(symbol, n)
 	debit(caller, symbol, n)
 	deposit(symbol, n)
@@ -1909,37 +1624,30 @@ func debit(owner address, symbol string, amount int64) {
 }
 
 func hold(owner address, symbol string, amount int64) {
-	have := balanceOf(owner, symbol)
-	if amount <= 0 || have < amount {
+	if amount <= 0 || balanceOf(owner, symbol) < amount {
 		panic("not enough coins")
 	}
-	setBalance(owner, symbol, have-amount)
+	move(symbol, owner, runtime.CurrentRealm().Address(), amount)
 }
 
 func release(owner address, symbol string, amount int64) {
 	if amount <= 0 {
 		return
 	}
-	setBalance(owner, symbol, balanceOf(owner, symbol)+amount)
+	vault := runtime.CurrentRealm().Address()
+	free := balanceOf(vault, symbol) - poolBalance(symbol)
+	if free < amount {
+		panic("escrow short")
+	}
+	move(symbol, vault, owner, amount)
 }
 
 func balanceOf(owner address, symbol string) int64 {
-	for i := 0; i < len(balances); i++ {
-		if balances[i].Owner == owner && balances[i].Symbol == symbol {
-			return balances[i].Amount
-		}
+	b := findBook(symbol)
+	if b == nil {
+		return 0
 	}
-	return 0
-}
-
-func setBalance(owner address, symbol string, amount int64) {
-	for i := 0; i < len(balances); i++ {
-		if balances[i].Owner == owner && balances[i].Symbol == symbol {
-			balances[i].Amount = amount
-			return
-		}
-	}
-	balances = append(balances, Balance{owner, symbol, amount})
+	return b.Token.BalanceOf(owner)
 }
 
 func move(symbol string, from, to address, amount int64) {
@@ -1949,56 +1657,91 @@ func move(symbol string, from, to address, amount int64) {
 	if from == to {
 		return
 	}
-	have := balanceOf(from, symbol)
-	if have < amount {
-		panic("not enough coins")
+	b := mustBook(symbol)
+	checkErr(b.Ledger.Transfer(from, to, amount))
+}
+
+func burnCoin(owner address, symbol string, amount int64) {
+	if amount <= 0 {
+		panic("bad amount")
 	}
-	setBalance(from, symbol, have-amount)
-	setBalance(to, symbol, balanceOf(to, symbol)+amount)
+	b := mustBook(symbol)
+	checkErr(b.Ledger.Burn(owner, amount))
+	i := poolIndex(symbol)
+	if i >= 0 {
+		burnedAmt[i] += amount
+	}
 }
 
 func tokenID(symbol string) string {
+	b := findBook(symbol)
+	if b != nil && b.Path != "" {
+		return b.Path
+	}
 	return realmPath + "." + symbol
 }
 
-func mintGRC(symbol string) {
-	for i := 0; i < len(minted); i++ {
-		if minted[i].Symbol == symbol {
-			panic("already minted")
-		}
+func mintGRC(cur realm, symbol string) {
+	if findBook(symbol) != nil {
+		panic("already minted")
 	}
+	token, ledger := grc20.NewToken(grcName(symbol), symbol, decimals, nextTokenID.Next(), cur)
+	vault := runtime.CurrentRealm().Address()
+	checkErr(ledger.Mint(vault, supply))
+	path := grc20reg.Register(cross(cur), token, symbol)
+	books = append(books, coinBook{symbol, path, token, ledger})
+}
+
+func grcName(symbol string) string {
 	name := symbol
 	sp := find(symbol)
 	if sp != nil && sp.CoinName != "" {
 		name = sp.CoinName
 	}
-	minted = append(minted, grc{symbol, name, supply})
-	vault := runtime.CurrentRealm().Address()
-	setBalance(vault, symbol, supply)
-	chain.Emit(
-		"Transfer",
-		"token", tokenID(symbol),
-		"from", "",
-		"to", vault.String(),
-		"value", strconv.FormatInt(supply, 10),
-	)
+	for i := 0; i < len(name); i++ {
+		if name[i] < 32 || name[i] == 127 {
+			return symbol
+		}
+	}
+	return name
+}
+
+func findBook(symbol string) *coinBook {
+	for i := 0; i < len(books); i++ {
+		if books[i].Symbol == symbol {
+			return &books[i]
+		}
+	}
+	return nil
+}
+
+func mustBook(symbol string) *coinBook {
+	b := findBook(symbol)
+	if b == nil {
+		panic("unknown coin")
+	}
+	return b
+}
+
+func checkErr(err error) {
+	if err != nil {
+		panic(err.Error())
+	}
 }
 
 func Transfer(cur realm, symbol string, to address, amount int64) {
 	symbol = normalizeSymbol(symbol)
-	from := runtime.OriginCaller()
+	from := cur.Previous().Address()
 	vault := runtime.CurrentRealm().Address()
 	if from == vault || to == vault {
 		panic("use the pool")
 	}
-	move(symbol, from, to, amount)
-	chain.Emit(
-		"Transfer",
-		"token", tokenID(symbol),
-		"from", from.String(),
-		"to", to.String(),
-		"value", strconv.FormatInt(amount, 10),
-	)
+	if amount <= 0 {
+		panic("bad amount")
+	}
+	b := mustBook(symbol)
+	teller := b.Ledger.ImpersonateTeller(from)
+	checkErr(teller.Transfer(0, cur, to, amount))
 }
 
 func Approve(cur realm, symbol string, spender address, amount int64) {
@@ -2006,46 +1749,25 @@ func Approve(cur realm, symbol string, spender address, amount int64) {
 	if amount < 0 {
 		panic("bad amount")
 	}
-	owner := runtime.OriginCaller()
-	for i := 0; i < len(allowances); i++ {
-		if allowances[i].Symbol == symbol && allowances[i].Owner == owner && allowances[i].Spender == spender {
-			allowances[i].Amount = amount
-			chain.Emit("Approval", "token", tokenID(symbol), "owner", owner.String(), "spender", spender.String(), "value", strconv.FormatInt(amount, 10))
-			return
-		}
-	}
-	allowances = append(allowances, grant{symbol, owner, spender, amount})
-	chain.Emit("Approval", "token", tokenID(symbol), "owner", owner.String(), "spender", spender.String(), "value", strconv.FormatInt(amount, 10))
+	owner := cur.Previous().Address()
+	b := mustBook(symbol)
+	teller := b.Ledger.ImpersonateTeller(owner)
+	checkErr(teller.Approve(0, cur, spender, amount))
 }
 
 func TransferFrom(cur realm, symbol string, from, to address, amount int64) {
 	symbol = normalizeSymbol(symbol)
-	spender := runtime.OriginCaller()
 	vault := runtime.CurrentRealm().Address()
 	if from == vault || to == vault {
 		panic("use the pool")
 	}
-	allowed := int64(0)
-	slot := -1
-	for i := 0; i < len(allowances); i++ {
-		if allowances[i].Symbol == symbol && allowances[i].Owner == from && allowances[i].Spender == spender {
-			allowed = allowances[i].Amount
-			slot = i
-			break
-		}
+	if amount <= 0 {
+		panic("bad amount")
 	}
-	if slot < 0 || allowed < amount {
-		panic("not allowed")
-	}
-	allowances[slot].Amount = allowed - amount
-	move(symbol, from, to, amount)
-	chain.Emit(
-		"Transfer",
-		"token", tokenID(symbol),
-		"from", from.String(),
-		"to", to.String(),
-		"value", strconv.FormatInt(amount, 10),
-	)
+	spender := cur.Previous().Address()
+	b := mustBook(symbol)
+	teller := b.Ledger.ImpersonateTeller(spender)
+	checkErr(teller.TransferFrom(0, cur, from, to, amount))
 }
 
 func BalanceOf(symbol string, owner address) int64 {
@@ -2054,22 +1776,20 @@ func BalanceOf(symbol string, owner address) int64 {
 
 func TotalSupply(symbol string) int64 {
 	symbol = normalizeSymbol(symbol)
-	for i := 0; i < len(minted); i++ {
-		if minted[i].Symbol == symbol {
-			return minted[i].Supply
-		}
+	b := findBook(symbol)
+	if b == nil {
+		return 0
 	}
-	return 0
+	return b.Token.TotalSupply()
 }
 
 func Allowance(symbol string, owner, spender address) int64 {
 	symbol = normalizeSymbol(symbol)
-	for i := 0; i < len(allowances); i++ {
-		if allowances[i].Symbol == symbol && allowances[i].Owner == owner && allowances[i].Spender == spender {
-			return allowances[i].Amount
-		}
+	b := findBook(symbol)
+	if b == nil {
+		return 0
 	}
-	return 0
+	return b.Token.Allowance(owner, spender)
 }
 
 func mintedBy(caller address) bool {
@@ -2081,19 +1801,10 @@ func mintedBy(caller address) bool {
 	return false
 }
 
-func slotsOf(owner address) int {
-	for i := 0; i < len(bags); i++ {
-		if bags[i].Owner == owner {
-			return bags[i].Slots
-		}
-	}
-	return maxPicks
-}
-
 func kindsHeld(owner address) int {
 	n := 0
-	for i := 0; i < len(balances); i++ {
-		if balances[i].Owner == owner && balances[i].Amount > 0 {
+	for i := 0; i < len(books); i++ {
+		if books[i].Token.BalanceOf(owner) > 0 {
 			n++
 		}
 	}
@@ -2114,9 +1825,10 @@ func orderedHoldings(owner address) []bagLine {
 		}
 	}
 	lines := make([]bagLine, 0)
-	for i := 0; i < len(balances); i++ {
-		if balances[i].Owner == owner && balances[i].Amount > 0 {
-			lines = append(lines, bagLine{balances[i].Symbol, balances[i].Amount})
+	for i := 0; i < len(books); i++ {
+		amt := books[i].Token.BalanceOf(owner)
+		if amt > 0 {
+			lines = append(lines, bagLine{books[i].Symbol, amt})
 		}
 	}
 	for i := 1; i < len(lines); i++ {
@@ -2142,21 +1854,6 @@ func bagBefore(a, b bagLine, own string) bool {
 		return a.Amount > b.Amount
 	}
 	return a.Symbol < b.Symbol
-}
-
-func newKinds(owner address, picks []string) int {
-	n := 0
-	seen := make([]string, 0)
-	for i := 0; i < len(picks); i++ {
-		if indexOf(seen, picks[i]) >= 0 {
-			continue
-		}
-		seen = append(seen, picks[i])
-		if balanceOf(owner, picks[i]) == 0 {
-			n++
-		}
-	}
-	return n
 }
 
 func coinAmount(coins chain.Coins, denom string) int64 {
@@ -2213,7 +1910,6 @@ func planBasket(own string) ([]string, []int64) {
 		start = n - cohort
 	}
 	guide := guideRedeem()
-	capPrice := fullMintCost() / 2
 	ids := make([]int, 0)
 	price := make([]int64, 0)
 	for i := start; i < n; i++ {
@@ -2221,7 +1917,7 @@ func planBasket(own string) ([]string, []int64) {
 			continue
 		}
 		p := valueAt(i, guide)
-		if p <= 0 || p > capPrice {
+		if p <= 0 {
 			continue
 		}
 		ids = append(ids, i)
@@ -2235,26 +1931,56 @@ func planBasket(own string) ([]string, []int64) {
 			j--
 		}
 	}
+	ownPrice := valueAt(ownAt, guide)
+	budget := basket*guide - otherGrant*ownPrice
+	if budget < 0 {
+		budget = 0
+	}
+	for len(ids) > 0 {
+		share := budget / int64(len(ids))
+		if price[0] <= share {
+			break
+		}
+		ids = ids[1:]
+		price = price[1:]
+	}
 	raw := make([]int64, len(ids))
 	got := int64(0)
 	if len(ids) > 0 {
-		left := otherGrant * guide
+		share := budget / int64(len(ids))
+		spent := int64(0)
 		for i := 0; i < len(ids); i++ {
-			if price[i] <= left && poolAmount[ids[i]] > 0 {
-				raw[i] = 1
-				left -= price[i]
-				got++
+			take := share / price[i]
+			room := poolAmount[ids[i]]
+			if take > room {
+				take = room
 			}
+			raw[i] = take
+			spent += take * price[i]
+			got += take
 		}
-		cheap := len(ids) - 1
-		room := poolAmount[ids[cheap]] - raw[cheap]
-		if price[cheap] > 0 && room > 0 && left >= price[cheap] {
-			n := left / price[cheap]
-			if n > room {
-				n = room
+		left := budget - spent
+		guard := 0
+		for left > 0 && guard < 500 {
+			guard++
+			best := -1
+			bestVal := int64(0)
+			for i := 0; i < len(ids); i++ {
+				if price[i] > left || raw[i] >= poolAmount[ids[i]] {
+					continue
+				}
+				val := raw[i] * price[i]
+				if best < 0 || val < bestVal || (val == bestVal && price[i] < price[best]) {
+					best = i
+					bestVal = val
+				}
 			}
-			raw[cheap] += n
-			got += n
+			if best < 0 {
+				break
+			}
+			raw[best]++
+			left -= price[best]
+			got++
 		}
 	}
 	ownAmt := otherGrant
@@ -2278,70 +2004,6 @@ func planBasket(own string) ([]string, []int64) {
 	return held, amts
 }
 
-func scarcestOthers(own string) []string {
-	list := make([]string, 0)
-	for i := 0; i < len(poolSymbol); i++ {
-		if poolSymbol[i] != own {
-			list = append(list, poolSymbol[i])
-		}
-	}
-	n := len(list)
-	if n == 0 {
-		return list
-	}
-	for i := 1; i < n; i++ {
-		j := i
-		for j > 0 && scarcer(list[j], list[j-1]) {
-			list[j], list[j-1] = list[j-1], list[j]
-			j--
-		}
-	}
-	if n <= maxOthers {
-		return list
-	}
-	groups := (n + maxOthers - 1) / maxOthers
-	buckets := make([][]string, groups)
-	for i := 0; i < n; i++ {
-		cycle := groups * 2
-		pos := i % cycle
-		g := pos
-		if pos >= groups {
-			g = cycle - 1 - pos
-		}
-		buckets[g] = append(buckets[g], list[i])
-	}
-	best := 0
-	bestSum := int64(-1)
-	for g := 0; g < groups; g++ {
-		sum := int64(0)
-		for i := 0; i < len(buckets[g]); i++ {
-			sum += poolBalance(buckets[g][i])
-		}
-		name := ""
-		if len(buckets[g]) > 0 {
-			name = buckets[g][0]
-		}
-		bestName := ""
-		if len(buckets[best]) > 0 {
-			bestName = buckets[best][0]
-		}
-		if bestSum < 0 || sum < bestSum || (sum == bestSum && name < bestName) {
-			best = g
-			bestSum = sum
-		}
-	}
-	return buckets[best]
-}
-
-func scarcer(a, b string) bool {
-	ba := poolBalance(a)
-	bb := poolBalance(b)
-	if ba != bb {
-		return ba < bb
-	}
-	return a < b
-}
-
 func outstanding() int64 {
 	total := int64(len(poolSymbol)) * supply
 	for i := 0; i < len(poolAmount); i++ {
@@ -2353,148 +2015,20 @@ func outstanding() int64 {
 	return total
 }
 
-func subsetStep(n int) int {
-	overlap := 5
-	if n < 15 {
-		overlap = 9 - (n - 11)
-	}
-	if overlap < 1 {
-		overlap = 1
-	}
-	if overlap > 9 {
-		overlap = 9
-	}
-	return maxPicks - overlap
-}
-
-func subsetStarts(n int) []int {
-	starts := make([]int, 0)
-	if n <= maxPicks {
-		starts = append(starts, 0)
-		return starts
-	}
-	step := subsetStep(n)
-	last := n - maxPicks
-	for s := 0; s <= last; s += step {
-		starts = append(starts, s)
-	}
-	if starts[len(starts)-1] != last {
-		starts = append(starts, last)
-	}
-	return starts
-}
-
-func subsetAt(start int) []string {
-	n := len(poolSymbol)
-	size := maxPicks
-	if n < size {
-		size = n
-	}
-	out := make([]string, size)
-	for i := 0; i < size; i++ {
-		out[i] = poolSymbol[start+i]
-	}
-	return out
-}
-
-func indexOf(list []string, symbol string) int {
-	for i := 0; i < len(list); i++ {
-		if list[i] == symbol {
-			return i
-		}
-	}
-	return -1
-}
-
-func choosePicks(own, want string) []string {
-	n := len(poolSymbol)
-	if n <= maxPicks {
-		return subsetAt(0)
-	}
-	starts := subsetStarts(n)
-	start := starts[len(starts)-1]
-	if want != "" {
-		found := -1
-		for i := 0; i < len(starts); i++ {
-			if indexOf(subsetAt(starts[i]), want) >= 0 {
-				found = starts[i]
-				break
-			}
-		}
-		if found < 0 {
-			panic("wanted coin is not in the pool")
-		}
-		start = found
-	}
-	picks := subsetAt(start)
-	if indexOf(picks, own) < 0 {
-		for i := 0; i < len(picks); i++ {
-			if picks[i] != want {
-				picks[i] = own
-				break
-			}
-		}
-	}
-	return picks
-}
-
-func cleanSkin(skin string) string {
-	skin = strings.ToLower(strings.TrimSpace(skin))
-	if i := strings.Index(skin, "|"); i >= 0 {
-		skin = skin[:i]
-	}
-	if skin == "pink" || skin == "doge" || skin == "dog" || skin == "nisseland" || skin == "nisse" || skin == "akira" {
-		return skin
-	}
-	return "nisse"
-}
-
-func inkChoices(skin string) string {
-	if skin == "pink" {
-		return "#ff69b4 #ffb6c1 #ff8dc7 #e05090"
-	}
-	if skin == "dog" || skin == "doge" {
-		return "#fdcb6e #ffeaa7 #f0b429 #fff6d8"
-	}
-	if skin == "nisseland" {
-		return "#e7d3a1 #c9a36a #efe6d2 #d4a054"
-	}
-	return "#6ab0ff #9ec9ff #d6ecff #4c8fe0"
-}
-
-func cleanInk(ink, skin string) string {
-	choices := inkChoices(skin)
-	ink = strings.ToLower(strings.TrimSpace(ink))
-	if ink != "" && strings.Contains(" "+choices+" ", " "+ink+" ") {
-		return ink
-	}
-	return choices[:7]
-}
-
-func storedSkin(raw string) string {
-	raw = strings.TrimSpace(raw)
-	name := raw
-	ink := ""
-	if i := strings.Index(raw, "|"); i >= 0 {
-		name = raw[:i]
-		ink = raw[i+1:]
-	}
-	name = cleanSkin(name)
-	return name + "|" + cleanInk(ink, name)
-}
-
-func unpackSkin(raw string) (string, string) {
-	packed := storedSkin(raw)
-	i := strings.Index(packed, "|")
-	return packed[:i], packed[i+1:]
-}
-
 func coinName(symbol string) string {
 	sp := find(symbol)
 	if sp == nil || sp.Name == "" {
 		return symbol
 	}
 	return sp.Name
+}
+
+func parseAddr(raw string) (address, bool) {
+	raw = strings.TrimSpace(raw)
+	if len(raw) < 39 || raw[0] != 'g' || raw[1] != '1' {
+		return address(""), false
+	}
+	return address(raw), true
 }
 
 func sameAddr(owner address, raw string) bool {
@@ -2518,22 +2052,17 @@ func renderAccount(raw string) string {
 		}
 	}
 	if !foundWho {
-		for i := 0; i < len(balances); i++ {
-			if sameAddr(balances[i].Owner, raw) {
-				who = balances[i].Owner
-				foundWho = true
-				break
-			}
+		parsed, ok := parseAddr(raw)
+		if ok {
+			who = parsed
+			foundWho = true
 		}
 	}
 	out += strconv.Itoa(n) + "\n"
-	slots := maxPicks
 	held := 0
 	if foundWho {
-		slots = slotsOf(who)
 		held = kindsHeld(who)
 	}
-	out += "slots: " + strconv.Itoa(slots) + "\n"
 	out += "held: " + strconv.Itoa(held) + "\n"
 	firstArt := ""
 	for i := 0; i < len(spaces); i++ {
@@ -2574,24 +2103,12 @@ func renderAccount(raw string) string {
 
 func renderInventory(focus string) string {
 	focus = normalizeSymbol(focus)
+	if focus != "" && find(focus) == nil {
+		return "unknown symbol"
+	}
 	total := int64(0)
 	for i := 0; i < len(poolAmount); i++ {
 		total += poolAmount[i]
-	}
-	starts := subsetStarts(len(poolSymbol))
-	focusStart := -1
-	if focus != "" {
-		for i := 0; i < len(starts); i++ {
-			if indexOf(subsetAt(starts[i]), focus) >= 0 {
-				focusStart = starts[i]
-				break
-			}
-		}
-		if focusStart < 0 {
-			return "unknown symbol"
-		}
-	} else if len(starts) > 0 {
-		focusStart = starts[len(starts)-1]
 	}
 	out := "gnot: " + strconv.FormatInt(poolGnot, 10) + "\n"
 	out += "total: " + strconv.FormatInt(total, 10) + "\n"
@@ -2611,18 +2128,9 @@ func renderInventory(focus string) string {
 	out += "cushion: " + strconv.FormatInt(cushionGnot(), 10) + "\n"
 	out += "keep: " + strconv.FormatInt(poolKeepQuarters(), 10) + "\n"
 	out += "coins: " + strconv.Itoa(len(poolSymbol)) + "\n"
-	out += "subsets: " + strconv.Itoa(len(starts)) + "\n"
-	out += "focus: " + strconv.Itoa(focusStart) + "\n"
 	out += "LIST\n"
 	for i := 0; i < len(poolSymbol); i++ {
 		out += poolSymbol[i] + " " + strconv.FormatInt(poolAmount[i], 10) + " " + coinName(poolSymbol[i]) + "\n"
-	}
-	out += "WINDOW\n"
-	if focusStart >= 0 {
-		window := subsetAt(focusStart)
-		for i := 0; i < len(window); i++ {
-			out += window[i] + " " + strconv.FormatInt(poolBalance(window[i]), 10) + " " + coinName(window[i]) + "\n"
-		}
 	}
 	return out
 }
@@ -2636,55 +2144,6 @@ func mustOwn(caller address, symbol string) *Space {
 		panic("not your coin")
 	}
 	return sp
-}
-
-func cleanLine(text string) string {
-	out := make([]byte, 0, len(text))
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		if c == '\n' || c == '\r' || c == '\t' {
-			out = append(out, ' ')
-			continue
-		}
-		if c < 32 || c > 126 {
-			panic("plain text only")
-		}
-		out = append(out, c)
-	}
-	text = strings.TrimSpace(string(out))
-	if text == "" || len(text) > maxLine {
-		panic("bad content")
-	}
-	return text
-}
-
-func countNotes(symbol string) int {
-	n := 0
-	for i := 0; i < len(notes); i++ {
-		if notes[i].Symbol == symbol {
-			n++
-		}
-	}
-	return n
-}
-
-func countPosts(symbol string) int {
-	n := 0
-	for i := 0; i < len(posts); i++ {
-		if posts[i].Symbol == symbol {
-			n++
-		}
-	}
-	return n
-}
-
-func boardOf(symbol string) *Board {
-	for i := 0; i < len(boards); i++ {
-		if boards[i].Symbol == symbol {
-			return &boards[i]
-		}
-	}
-	return nil
 }
 
 func countBook(symbol string) int {
@@ -2796,58 +2255,12 @@ func mul(a, b int64) int64 {
 	return a * b
 }
 
-func stallOf(symbol string) *Stall {
-	for i := 0; i < len(stalls); i++ {
-		if stalls[i].Symbol == symbol {
-			return &stalls[i]
-		}
-	}
-	return nil
-}
-
 func pay(to address, amount int64) {
 	if amount <= 0 {
 		return
 	}
 	b := banker.NewBanker(banker.BankerTypeRealmSend)
 	b.SendCoins(runtime.CurrentRealm().Address(), to, chain.Coins{chain.NewCoin("ugnot", amount)})
-}
-
-func product(a, b int64) int64 {
-	if a <= 0 || b <= 0 {
-		panic("bad amount")
-	}
-	if a > (1<<62)/b {
-		panic("amount too big")
-	}
-	return a * b
-}
-
-func stallBuyCost(coin, gnot, want int64) int64 {
-	if want <= 0 || want >= coin {
-		panic("bad amount")
-	}
-	left := coin - want
-	k := product(coin, gnot)
-	newG := (k + left - 1) / left
-	cost := newG - gnot
-	if cost <= 0 {
-		panic("amount too small")
-	}
-	return cost
-}
-
-func stallSellPayout(coin, gnot, give int64) int64 {
-	if give <= 0 {
-		panic("bad amount")
-	}
-	k := product(coin, gnot)
-	newCoin := coin + give
-	newG := k / newCoin
-	if newG <= 0 || newG >= gnot {
-		panic("amount too small")
-	}
-	return gnot - newG
 }
 
 func renderFeed(path string) string {
@@ -2874,15 +2287,18 @@ func renderFeed(path string) string {
 		}
 	}
 	lines := make([]string, 0)
-	for i := 0; i < len(notes); i++ {
-		if feedHas(want, notes[i].Symbol) {
-			lines = append(lines, "note "+notes[i].Symbol+" "+notes[i].Text)
+	for i := 0; i < len(talk); i++ {
+		if len(want) > 0 && !feedHas(want, talk[i].From) && (talk[i].About == "" || !feedHas(want, talk[i].About)) {
+			continue
 		}
-	}
-	for i := 0; i < len(posts); i++ {
-		if feedHas(want, posts[i].Symbol) {
-			lines = append(lines, "post "+posts[i].Symbol+" "+posts[i].Author.String()+" "+posts[i].Text)
+		if len(want) == 0 && filter != "" {
+			continue
 		}
+		about := talk[i].About
+		if about == "" {
+			about = "-"
+		}
+		lines = append(lines, "say "+talk[i].From+" "+about+" "+strings.Replace(talk[i].Text, "\n", "\\n", -1))
 	}
 	if len(lines) == 0 {
 		return "quiet"
@@ -2930,46 +2346,7 @@ func feedHas(list []string, symbol string) bool {
 }
 
 func renderPage(symbol string) string {
-	out := "FRAME " + strconv.Itoa(frameRows) + " " + strconv.Itoa(frameCols) + "\n"
-	for row := 1; row <= frameRows; row++ {
-		for i := 0; i < len(sheet); i++ {
-			if sheet[i].Symbol == symbol && sheet[i].Row == row {
-				out += "at " + strconv.Itoa(row) + " " + strconv.Itoa(sheet[i].Col) + " " + sheet[i].Text + "\n"
-			}
-		}
-	}
-	out += "CONTENT\n"
-	for i := 0; i < len(notes); i++ {
-		if notes[i].Symbol == symbol {
-			out += "line " + notes[i].Text + "\n"
-		}
-	}
-	open := 0
-	price := int64(1)
-	b := boardOf(symbol)
-	if b != nil {
-		if b.Open {
-			open = 1
-		}
-		price = b.Price
-	}
-	out += "BOARD " + strconv.Itoa(open) + " " + strconv.FormatInt(price, 10) + "\n"
-	for i := 0; i < len(posts); i++ {
-		if posts[i].Symbol == symbol {
-			out += "post " + posts[i].Author.String() + " " + posts[i].Text + "\n"
-		}
-	}
-	coin := int64(0)
-	gnot := int64(0)
-	st := stallOf(symbol)
-	if st != nil {
-		coin = st.Coin
-		gnot = st.Gnot
-	}
-	out += renderBook(symbol)
-	out += "STALL " + strconv.FormatInt(coin, 10) + " " + strconv.FormatInt(gnot, 10) + "\n"
-	out += renderMail(symbol)
-	return out
+	return renderBook(symbol)
 }
 
 func ownSymbol(caller address) string {
@@ -2981,100 +2358,21 @@ func ownSymbol(caller address) string {
 	panic("mint a coin first")
 }
 
-func cleanB64(text string, min, max int) string {
-	text = strings.TrimSpace(text)
-	if len(text) < min || len(text) > max {
-		panic("bad mailbox")
-	}
-	for i := 0; i < len(text); i++ {
-		c := text[i]
-		ok := (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '+' || c == '/' || c == '='
-		if !ok {
-			panic("bad mailbox")
-		}
-	}
-	return text
-}
-
-func mailboxOf(symbol string) *Mailbox {
-	for i := 0; i < len(mailboxes); i++ {
-		if mailboxes[i].Symbol == symbol {
-			return &mailboxes[i]
-		}
-	}
-	return nil
-}
-
-func paidBit(paid bool) string {
-	if paid {
-		return "1"
-	}
-	return "0"
-}
-
-func countMail(symbol string) int {
-	n := 0
-	for i := 0; i < len(letters); i++ {
-		if letters[i].To == symbol {
-			n++
-		}
-	}
-	return n
-}
-
-func renderMail(symbol string) string {
-	out := ""
-	box := mailboxOf(symbol)
-	if box == nil {
-		out += "MAIL\n"
-		out += "LOCK\n"
-	} else {
-		out += "MAIL " + box.Public + "\n"
-		out += "LOCK " + box.Locked + "\n"
-	}
-	out += "INBOX\n"
-	for i := 0; i < len(letters); i++ {
-		if letters[i].To == symbol {
-			out += "letter " + letters[i].From + " " + letters[i].Sender + " " + letters[i].Body + " " + paidBit(letters[i].Paid) + "\n"
-		}
-	}
-	return out
-}
-
-func findMember(symbol string) *Member {
-	for i := 0; i < len(members); i++ {
-		if members[i].Symbol == symbol {
-			return &members[i]
-		}
-	}
-	return nil
-}
-
 func renderWallet(symbol string) string {
 	sp := find(symbol)
 	if sp == nil {
 		return "wallet:\n"
 	}
 	out := "wallet:\n"
-	shown := false
-	for i := 0; i < len(balances); i++ {
-		if balances[i].Owner == sp.Creator && balances[i].Amount > 0 {
-			out += strconv.FormatInt(balances[i].Amount, 10) + " " + balances[i].Symbol + "\n"
-			shown = true
+	for i := 0; i < len(books); i++ {
+		amt := books[i].Token.BalanceOf(sp.Creator)
+		if amt <= 0 {
+			continue
 		}
-	}
-	if !shown {
-		m := findMember(symbol)
-		if m != nil {
-			for i := 0; i < len(m.Held); i++ {
-				if m.Amount[i] > 0 {
-					out += strconv.FormatInt(m.Amount[i], 10) + " " + m.Held[i] + "\n"
-				}
-			}
-		}
+		out += strconv.FormatInt(amt, 10) + " " + books[i].Symbol + "\n"
 	}
 	out += "pool_coins: " + strconv.Itoa(len(poolSymbol)) + "\n"
-	out += "pool_gnot: " + strconv.Itoa(len(members)) + "\n"
+	out += "pool_gnot: " + strconv.FormatInt(poolGnot, 10) + "\n"
 	return out
 }
 
@@ -3108,21 +2406,5 @@ func validSymbol(symbol string) bool {
 		}
 	}
 	return true
-}
-
-func cleanHandle(handle string) string {
-	handle = strings.TrimSpace(handle)
-	handle = strings.TrimPrefix(handle, "@")
-	out := ""
-	for i := 0; i < len(handle); i++ {
-		c := handle[i]
-		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' {
-			out += string(c)
-		}
-	}
-	if len(out) > maxName {
-		out = out[:maxName]
-	}
-	return out
 }
 

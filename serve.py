@@ -1,23 +1,21 @@
 #!/usr/bin/env python3
-"""Serve the creator page and proxy one read-only gnodev query.
+"""Serve the creator page and proxy one read-only chain query.
 
-The browser cannot call 127.0.0.1:26657 directly (CORS). This process
-serves index.html and forwards vm/qrender to the local node.
+The browser cannot call the chain RPC directly (CORS). This process
+serves index.html and forwards vm/qrender to Onyx or mainnet.
 
     python3 serve.py
 
-Then open http://127.0.0.1:8787/ while gnodev is running.
+Then open http://127.0.0.1:8787/ . The page chooses Onyx or mainnet.
 """
 
 import json
-import os
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PKG = "gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/troll"
-REMOTE = os.environ.get("TROLL_REMOTE", "http://127.0.0.1:26657")
+PKG = "gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll"
 PORT = 8787
 
 
@@ -119,11 +117,9 @@ def realm_path(raw):
 
 
 def chosen(name):
-    if name == "onyx":
-        return "onyx-1", "https://onyx.rpc.onbloc.xyz"
     if name == "mainnet":
         return "gnoland-1", "https://rpc.gno.land:443"
-    return "dev", REMOTE
+    return "onyx-1", "https://onyx.rpc.onbloc.xyz"
 
 
 def query_render(path, remote=None):
@@ -257,9 +253,6 @@ class Handler(BaseHTTPRequestHandler):
         if path in ("/", "/index.html"):
             self._send(200, (ROOT / "index.html").read_bytes(), "text/html; charset=utf-8")
             return
-        if path == "/nacl.min.js":
-            self._send(200, (ROOT / "nacl.min.js").read_bytes(), "text/javascript; charset=utf-8")
-            return
         name = path[1:] if path.startswith("/") else path
         ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
         if name and "/" not in name and ".." not in name and ext in ("png", "jpg", "jpeg", "gif", "webp"):
@@ -277,7 +270,7 @@ class Handler(BaseHTTPRequestHandler):
                 raw = unquote(qs["path"][0])
             elif "symbol" in qs:
                 raw = unquote(qs["symbol"][0])
-            chain_name, remote = chosen((qs.get("net") or ["local"])[0])
+            chain_name, remote = chosen((qs.get("net") or ["onyx"])[0])
             try:
                 text = query_render(realm_path(raw), remote)
             except Exception as exc:
@@ -289,7 +282,7 @@ class Handler(BaseHTTPRequestHandler):
             from urllib.parse import parse_qs
             query = self.path.split("?", 1)[1] if "?" in self.path else ""
             qs = parse_qs(query, keep_blank_values=True)
-            chain_name, remote = chosen((qs.get("net") or ["local"])[0])
+            chain_name, remote = chosen((qs.get("net") or ["onyx"])[0])
             self._send(200, json.dumps({"chainId": chain_name, "remote": remote}), "application/json")
             return
         if path == "/api/balance":
@@ -297,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
             query = self.path.split("?", 1)[1] if "?" in self.path else ""
             qs = parse_qs(query, keep_blank_values=True)
             address = unquote((qs.get("address") or [""])[0]).strip()
-            chain_name, remote = chosen((qs.get("net") or ["local"])[0])
+            chain_name, remote = chosen((qs.get("net") or ["onyx"])[0])
             try:
                 info = account_view(address, remote)
             except Exception as exc:

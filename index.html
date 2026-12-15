@@ -724,7 +724,6 @@
       resize: none;
       width: 100%;
     }
-    #nokiaDraft.secret { -webkit-text-security: disc; }
     .nokia-keys {
       display: flex;
       justify-content: space-between;
@@ -872,14 +871,6 @@
     #homePicked { display: none; }
     .home .picked { margin-top: 0.8rem; white-space: pre; color: var(--accent); font-size: 0.8rem; }
     .coin-home .picked { color: var(--ink, var(--fg)); }
-    .mail-box {
-      margin-top: 0.7rem;
-      white-space: pre-wrap;
-      word-break: break-word;
-      color: var(--fg);
-      font-size: 0.78rem;
-      line-height: 1.4;
-    }
     .home-grid {
       display: grid;
       grid-template-columns: minmax(200px, 240px) minmax(0, 1fr);
@@ -973,7 +964,6 @@
       <select id="netSelect">
         <option value="onyx">Onyx</option>
         <option value="mainnet">Mainnet</option>
-        <option value="local">Local</option>
       </select>
       <button type="button" id="adenaBtn">adena</button>
     </div>
@@ -1012,6 +1002,7 @@
 
       <div class="actions" id="doneActions" style="display:none">
         <button type="button" class="primary" id="generateBtn">mint</button>
+        <button type="button" id="joinBtn">small mint</button>
         <button type="button" id="adenaSetupBtn">sign in adena</button>
         <button type="button" id="adenaFileBtn">adena file</button>
         <button type="button" id="copyBtn" style="display:none">copy command</button>
@@ -1039,24 +1030,16 @@
             <button type="button" id="sendBtn">send</button>
             <button type="button" id="burnBtn">burn</button>
           </div>
-          <div class="actions">
-            <button type="button" id="mailBtn">mail</button>
-            <button type="button" id="claimBtn" hidden>claim</button>
-          </div>
-          <div class="actions" id="dueList"></div>
           <div class="bal" id="extraBag"></div>
           <div class="actions">
             <button type="button" id="redeemBtn" hidden>redeem extra</button>
           </div>
           <div class="actions">
             <button type="button" id="balBtn">me</button>
-            <button type="button" id="editBtn" hidden>edit</button>
+            <button type="button" id="newBtn" hidden>new</button>
+            <button type="button" id="addBtn" hidden>add</button>
           </div>
-          <div class="edit-hint" id="editHint" hidden>you can only push edits of your own coin</div>
-          <div class="search-row" id="sidePassRow" hidden>
-            <input id="sidePass" type="password" placeholder="passphrase" autocomplete="off">
-          </div>
-          <pre class="mail-box" id="mailBox" hidden></pre>
+          <div class="edit-hint" id="editHint" hidden>new replaces the page. add writes under it. only your coin.</div>
         </aside>
         <section>
           <h3 id="poolHead">pool</h3>
@@ -1100,7 +1083,7 @@
             </div>
             <div class="nokia">
               <div class="nokia-screen" id="nokiaLog">no messages</div>
-              <textarea id="nokiaDraft" maxlength="400" spellcheck="false" placeholder="message, or dm: letter" hidden></textarea>
+              <textarea id="nokiaDraft" maxlength="4000" spellcheck="false" placeholder="message, or coin:cat message" hidden></textarea>
               <div class="nokia-keys">
                 <button type="button" id="nokiaUp">^</button>
                 <button type="button" id="nokiaOk">ok</button>
@@ -1120,13 +1103,11 @@
     </footer>
   </div>
 
-  <script src="/nacl.min.js"></script>
   <script>
-    const PKG = "gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/troll";
+    const PKG = "gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll";
     const MAX_ART = 4000;
     const MAX_LINE = 80;
     const NETS = {
-      local: { id: "dev", remote: "http://127.0.0.1:26657", key: "devtest" },
       onyx: { id: "onyx-1", remote: "https://onyx.rpc.onbloc.xyz", key: "YOURKEY" },
       mainnet: { id: "gnoland-1", remote: "https://rpc.gno.land:443", key: "YOURKEY" }
     };
@@ -1170,8 +1151,6 @@
         greet: "hello fren.",
         addr: "add your gnome address.",
         name: "Name sir?",
-        xAsk: "got an x handle?",
-        xHandle: "handle (without @)?",
         symbol: "ticker? (2-6 letters)",
         done: "profile locked in. ready when you are."
       },
@@ -1179,8 +1158,6 @@
         greet: "hello stranger...",
         addr: "add your gnome address...",
         name: "name it...",
-        xAsk: "do you have x?",
-        xHandle: "drop your handle...",
         symbol: "ticker? (2-6 letters)",
         done: "all set. looking good."
       },
@@ -1188,8 +1165,6 @@
         greet: "hello stranger. much welcome.",
         addr: "such gnome address?",
         name: "name it.",
-        xAsk: "do you have x? (yes/no)",
-        xHandle: "wow, what's your handle?",
         symbol: "much ticker? (2-6 letters)",
         done: "very profile. much ready. wow."
       },
@@ -1197,15 +1172,13 @@
         greet: "welcome to troll town.",
         addr: "your gnome address.",
         name: "name it.",
-        xAsk: "got an x handle?",
-        xHandle: "handle (without @)?",
         symbol: "ticker? (2-6 letters)",
         done: "the seat is yours."
       }
     };
 
     let step = "addr";
-    let data = { name: "", xHandle: "", coinName: "", symbol: "", hasX: false, pass: "", mailPub: "", mailLocked: "" };
+    let data = { name: "", coinName: "", symbol: "" };
     const palettes = {
       nisse: ["#6ab0ff", "#9ec9ff", "#d6ecff", "#4c8fe0"],
       pink: ["#ff69b4", "#ffb6c1", "#ff8dc7", "#e05090"],
@@ -1559,7 +1532,7 @@
     function showInput() {
       clearChoices();
       blipInputRow.style.display = "flex";
-      blipInput.type = step === "pass" ? "password" : "text";
+      blipInput.type = "text";
       blipInput.value = "";
       blipInput.focus();
     }
@@ -1573,25 +1546,12 @@
       } else if (stepName === "name") {
         log(s.name, "sys");
         showInput();
-      } else if (stepName === "xAsk") {
-        log(s.xAsk, "sys");
-        showChoices([
-          { label: "yes", action: () => { data.hasX = true; ask("xHandle"); } },
-          { label: "no", action: () => { data.hasX = false; data.xHandle = ""; ask("pass"); } }
-        ]);
-      } else if (stepName === "xHandle") {
-        log(s.xHandle, "sys");
-        showInput();
       } else if (stepName === "coinName") {
         log(s.coinName, "sys");
         showInput();
       } else if (stepName === "symbol") {
         log(s.symbol, "sys");
         showInput();
-      } else if (stepName === "pass") {
-        log("a passphrase. at least 8 characters. the same one opens your letters on another browser.", "sys");
-        showInput();
-        blipInput.type = "password";
       } else if (stepName === "done") {
         log(s.done, "sys");
         blipInputRow.style.display = "none";
@@ -1605,18 +1565,16 @@
     function showSummary() {
       summary.innerHTML =
         "<strong>name</strong> " + (data.name || "-") + " · " + (data.symbol || "-") + "<br>" +
-        "<strong>x</strong> " + (data.xHandle ? "@" + data.xHandle : "none") + "<br>" +
         "<strong>supply</strong> 21,000 whole coins, 0 decimals<br>" +
         "<strong>basket</strong> your coin plus up to 8 minted just before it. 200 coins in all, redeems for at least 10.45 gnot<br>" +
-        "<strong>picture</strong> the box starts empty. click or drag a sample in<br>" +
-        "<strong>passphrase</strong> set";
+        "<strong>picture</strong> the box starts empty. click or drag a sample in";
       summary.classList.add("show");
     }
 
     function handleInput(value) {
       value = (value || "").trim();
       if (!value) return;
-      if (step !== "pass") log("> " + value, "you");
+      log("> " + value, "you");
 
       if (step === "addr") {
         const addr = value.trim().toLowerCase();
@@ -1647,9 +1605,6 @@
         data.coinName = data.name;
         updateAscii();
         ask("symbol");
-      } else if (step === "xHandle") {
-        data.xHandle = value.replace(/^@/, "").replace(/[^A-Za-z0-9_]/g, "").slice(0, 32);
-        ask("pass");
       } else if (step === "symbol") {
         const sym = value.replace(/[^a-zA-Z0-9]/g, "").toUpperCase().slice(0, 6);
         if (sym.length < 2) {
@@ -1667,24 +1622,12 @@
           }
           data.symbol = sym;
           updateAscii();
-          ask("xAsk");
+          ask("done");
         }).catch(() => {
           data.symbol = sym;
           log("could not check " + sym + ". it must still be free when you mint", "muted");
           updateAscii();
-          ask("xAsk");
-        });
-      } else if (step === "pass") {
-        if (value.length < 8) {
-          log("at least 8 characters", "muted");
-          showInput();
-          return;
-        }
-        data.pass = value;
-        log("> passphrase set", "you");
-        prepareMailbox().then(() => ask("done")).catch(err => {
-          log(err.message || "could not lock the key", "muted");
-          showInput();
+          ask("done");
         });
       }
     }
@@ -1717,7 +1660,7 @@
       copyBtn.style.display = "none";
       lastCmd = "";
       if (clearData) {
-        data = { name: "", xHandle: "", coinName: "", symbol: "", hasX: false, pass: "", mailPub: "", mailLocked: "" };
+        data = { name: "", coinName: "", symbol: "" };
         updateAscii();
       }
       log(scripts[currentSkin].greet, "muted");
@@ -1742,22 +1685,18 @@
       return "";
     }
 
-    function buildCommand(art) {
+    function buildCommand(art, kind, send) {
       const packed = art.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\n/g, "\\n");
+      const funcName = kind === "small" ? "Join" : "Setup";
       return [
         "gnokey maketx call",
         "-pkgpath " + sh(PKG),
-        "-func Setup",
+        "-func " + funcName,
         "-args " + sh(data.name),
-        "-args " + sh(data.xHandle || ""),
         "-args " + sh(data.coinName),
         "-args " + sh(data.symbol),
         "-args " + sh(packed),
-        "-args " + sh(""),
-        "-args " + sh(data.mailPub || ""),
-        "-args " + sh(data.mailLocked || ""),
-        "-args " + sh(skinArg()),
-        "-send " + sh(mintUgnot + "ugnot"),
+        "-send " + sh(send + "ugnot"),
         "-gas-fee " + sh("20000ugnot"),
         "-gas-wanted 16000000",
         "-broadcast",
@@ -1797,9 +1736,9 @@
       const problem = artError(art);
       if (problem) throw new Error(problem);
       if (!data.name || !data.coinName || !data.symbol) throw new Error("finish the questions first");
-      if (!data.mailPub || !data.mailLocked) throw new Error("set the passphrase first");
-      if (!mintUgnot) mintUgnot = firstMintUgnot;
-      return adenaDoc("Setup", [data.name, data.xHandle || "", data.coinName, data.symbol, art, "", data.mailPub, data.mailLocked, skinArg()], mintUgnot + "ugnot");
+      const send = mintKind === "small" ? (poorUgnot || firstPoorUgnot) : (mintUgnot || firstMintUgnot);
+      const funcName = mintKind === "small" ? "Join" : "Setup";
+      return adenaDoc(funcName, [data.name, data.coinName, data.symbol, art], send + "ugnot");
     }
 
     function showAdenaDoc(doc) {
@@ -1862,20 +1801,28 @@
 
     document.getElementById("restartBtn").addEventListener("click", () => restartBlip(true));
     let mintUgnot = "";
+    let poorUgnot = "";
+    let mintKind = "full";
     const firstMintUgnot = "11000000";
+    const firstPoorUgnot = "400000";
 
     function refreshMint() {
       return fetchPath("mintquote").then(text => {
         const full = /full: (\d+)/.exec(text || "");
+        const poor = /poor: (\d+)/.exec(text || "");
         if (!full) return false;
         mintUgnot = full[1];
+        if (poor) poorUgnot = poor[1];
         const line = document.getElementById("mintLine");
-        if (line) line.textContent = "mint stays " + formatGnot(full[1]) + " gnot until the next pi step";
+        if (line) {
+          const small = poorUgnot ? formatGnot(poorUgnot) : formatGnot(firstPoorUgnot);
+          line.textContent = "mint stays " + formatGnot(full[1]) + " gnot, small mint " + small + " gnot, until the next step";
+        }
         return true;
       }).catch(() => false);
     }
 
-    document.getElementById("generateBtn").addEventListener("click", () => {
+    function printMint(kind) {
       saveCurrentEdit();
       const art = asciiPreview.textContent || "";
       const problem = artError(art);
@@ -1883,31 +1830,36 @@
         log(problem, "muted");
         return;
       }
-      if (!data.name || !data.coinName || !data.symbol || !data.mailPub || !data.mailLocked) {
-        log("finish the questions, including the passphrase", "muted");
+      if (!data.name || !data.coinName || !data.symbol) {
+        log("finish the questions first", "muted");
         return;
       }
+      mintKind = kind;
       cmdOut.textContent = "reading the mint price…";
       cmdOut.classList.add("show");
       refreshMint().then(ok => {
-        if (!ok && !mintUgnot) {
-          mintUgnot = firstMintUgnot;
+        const send = kind === "small" ? (poorUgnot || firstPoorUgnot) : (mintUgnot || firstMintUgnot);
+        if (!ok && kind !== "small" && !mintUgnot) {
           const line = document.getElementById("mintLine");
           if (line) line.textContent = "first mint sends 11 gnot. the realm has no price yet";
           log("realm has no price yet. first mint sends 11 gnot", "sys");
         } else if (!ok) {
-          log("realm did not answer. using the last mint price, " + formatGnot(mintUgnot) + " gnot", "muted");
+          log("realm did not answer. using the last price, " + formatGnot(send) + " gnot", "muted");
         }
-        lastCmd = buildCommand(art);
+        lastCmd = buildCommand(art, kind, send);
         cmdOut.textContent = lastCmd;
         cmdOut.classList.add("show");
         copyBtn.style.display = "inline-block";
-        log("command ready. mint sends " + formatGnot(mintUgnot) + " gnot. copy it into the terminal while gnodev is running.", "sys");
+        const label = kind === "small" ? "small mint" : "mint";
+        log("command ready. " + label + " sends " + formatGnot(send) + " gnot. copy it into gnokey.", "sys");
       }).catch(err => {
         cmdOut.textContent = err && err.message ? err.message : "could not build the mint command";
         cmdOut.classList.add("show");
       });
-    });
+    }
+
+    document.getElementById("generateBtn").addEventListener("click", () => printMint("full"));
+    document.getElementById("joinBtn").addEventListener("click", () => printMint("small"));
     document.getElementById("adenaSetupBtn").addEventListener("click", () => {
       saveCurrentEdit();
       try {
@@ -1948,7 +1900,7 @@
       const out = {
         coin: "", name: "", supply: "21000", symbol: "", art: "", creator: "", skin: "nisse", ink: "",
         content: [], frame: [], posts: [], board: { open: false, price: "1" }, stall: { coin: "0", gnot: "0" },
-        mail: { public: "", locked: "" }, inbox: [], orders: [],
+        orders: [],
         touch: { bid: "0", bidN: "0", ask: "0", askN: "0" },
         pool: { have: "0", buy: "0", sell: "0", base: "0" }
       };
@@ -2012,20 +1964,6 @@
           out.stall.coin = parts[1] || "0";
           out.stall.gnot = parts[2] || "0";
           mode = "";
-        } else if (line.indexOf("MAIL ") === 0) {
-          out.mail.public = line.slice(5).trim();
-          mode = "";
-        } else if (line === "MAIL") {
-          out.mail.public = "";
-          mode = "";
-        } else if (line.indexOf("LOCK ") === 0) {
-          out.mail.locked = line.slice(5).trim();
-          mode = "";
-        } else if (line === "LOCK") {
-          out.mail.locked = "";
-          mode = "";
-        } else if (line === "INBOX") {
-          mode = "inbox";
         } else if (line === "" && artAt < 0) {
           artAt = i + 1;
           mode = "art";
@@ -2034,9 +1972,6 @@
           const rest = line.slice(5);
           const sp = rest.indexOf(" ");
           if (sp > 0) out.posts.push({ author: rest.slice(0, sp), text: rest.slice(sp + 1) });
-        } else if (mode === "inbox" && line.indexOf("letter ") === 0) {
-          const parts = line.slice(7).split(" ");
-          if (parts.length >= 3) out.inbox.push({ from: parts[0], sender: parts[1], body: parts[2], paid: parts[3] || "0" });
         }
       }
       if (artAt >= 0) out.art = lines.slice(artAt).join("\n").replace(/\s+$/, "");
@@ -2048,22 +1983,14 @@
     const artCache = {};
     const coinCache = {};
 
-    function coinSkin(one) {
-      const skin = one && one.skin;
-      if (skin === "pink") return skin;
-      if (skin === "dog" || skin === "doge") return "dog";
-      if (skin === "nisse" || skin === "akira") return "nisse";
-      if (skin === "nisseland") return "nisseland";
-      const art = (one && one.art) || "";
-      if (art.indexOf("very coin") >= 0 || art.indexOf("such ") >= 0) return "dog";
-      return "nisse";
+    function coinSkin() {
+      if (currentSkin === "pink" || currentSkin === "dog" || currentSkin === "nisse" || currentSkin === "nisseland") return currentSkin;
+      return "nisseland";
     }
 
-    function inkOf(one) {
-      const skin = coinSkin(one);
-      const colors = palettes[skin] || palettes.nisse;
-      const ink = one && one.ink;
-      if (ink && colors.indexOf(ink) >= 0) return ink;
+    function inkOf() {
+      const colors = palettes[coinSkin()] || palettes.nisseland;
+      if (colors.indexOf(selectedInk) >= 0) return selectedInk;
       return colors[0];
     }
     function applySkin(el, skin) {
@@ -2073,7 +2000,7 @@
 
     function paintTile(btn, row) {
       const one = coinCache[row.symbol];
-      const skin = coinSkin(one);
+      const skin = coinSkin();
       applySkin(btn, skin);
       btn.classList.add("tile");
       btn.replaceChildren();
@@ -2082,7 +2009,7 @@
       const sheet = document.createElement("div");
       sheet.className = "sheet mini-sheet";
       applySkin(sheet, skin);
-      applyInk(sheet, inkOf(one));
+      applyInk(sheet, inkOf());
       const body = document.createElement("div");
       body.className = "sheet-body";
       const pics = document.createElement("div");
@@ -2379,6 +2306,8 @@
     let poolLine = "";
     let poolReordered = false;
     let frameEditing = false;
+    let writeMode = "";
+    let addBase = "";
 
     function updatePoolBack() {
       const btn = document.getElementById("poolBackBtn");
@@ -2392,11 +2321,11 @@
     function paintHome(one, amount, note) {
       document.getElementById("poolList").hidden = true;
       document.getElementById("coinHome").hidden = false;
-      const skin = coinSkin(one);
+      const skin = coinSkin();
       applySkin(document.getElementById("coinHome"), skin);
       applySkin(document.getElementById("stage"), skin);
-      applyInk(document.getElementById("coinHome"), inkOf(one));
-      applyInk(document.getElementById("stage"), inkOf(one));
+      applyInk(document.getElementById("coinHome"), inkOf());
+      applyInk(document.getElementById("stage"), inkOf());
       const frame = document.getElementById("frame");
       frameEditing = false;
       if (note) {
@@ -2454,9 +2383,7 @@
     function nokiaScope() {
       const home = document.getElementById("coinHome");
       if (home && !home.hidden && viewed && viewed.symbol) return viewed.symbol;
-      const names = Object.keys(accountState.symbols || {});
-      if (accountState.mine && names.indexOf(accountState.mine) < 0) names.push(accountState.mine);
-      return names.join(",");
+      return "";
     }
 
     function formatFeed(text) {
@@ -2466,6 +2393,16 @@
           const rest = line.slice(5);
           const sp = rest.indexOf(" ");
           if (sp > 0) lines.push(rest.slice(0, sp) + "\n" + rest.slice(sp + 1));
+        } else if (line.indexOf("say ") === 0) {
+          const rest = line.slice(4);
+          const a = rest.indexOf(" ");
+          const b = a < 0 ? -1 : rest.indexOf(" ", a + 1);
+          if (b > 0) {
+            const from = rest.slice(0, a);
+            const about = rest.slice(a + 1, b);
+            const body = rest.slice(b + 1).replace(/\\n/g, "\n");
+            lines.push((about === "-" ? from : from + " to " + about) + "\n" + body);
+          }
         } else if (line.indexOf("post ") === 0) {
           const rest = line.slice(5);
           const a = rest.indexOf(" ");
@@ -2491,7 +2428,8 @@
         return;
       }
       try {
-        const text = String(await fetchPath("feed:" + page + ":" + scope)).trim();
+        const path = scope ? "feed:" + page + ":" + scope : "feed:" + page;
+        const text = String(await fetchPath(path)).trim();
         if (text === "end") return;
         if (!text || text === "quiet") {
           if (page === 0) {
@@ -2922,9 +2860,6 @@
       if (amount) lines.push("in pool  " + formatAmount(amount));
       if (one.art) lines.push("", one.art);
       if (one.content.length) lines.push("", one.content.join("\n"));
-      if (one.stall.coin !== "0" && one.stall.coin !== "") {
-        lines.push("", "stall  " + formatAmount(one.stall.coin) + " coin · " + formatGnot(one.stall.gnot) + " gnot");
-      }
       return lines.join("\n");
     }
 
@@ -3065,12 +3000,12 @@
       const meta = document.getElementById("poolMeta");
       const list = document.getElementById("poolList");
       if (!text || text.indexOf("unknown symbol") === 0) {
-        meta.textContent = "that coin is not in a subset";
+        meta.textContent = "no such coin";
         return;
       }
       const info = parseInventory(text);
       const keep = info.keep === "0" ? "holders take the profit" : info.keep === "1" ? "pool keeps 1/4" : "pool keeps 3/4";
-      meta.textContent = formatAmount(info.total) + " coins left in the pool · " + formatGnot(info.gnot) + " gnot · " + keep + " · subset " + info.focus + " of " + info.subsets;
+      meta.textContent = formatAmount(info.total) + " coins left in the pool · " + formatGnot(info.gnot) + " gnot · " + keep;
       poolLine = meta.textContent;
       poolState.total = BigInt(info.total || "0");
       poolState.outstanding = BigInt(info.outstanding || "0");
@@ -3082,10 +3017,9 @@
       poolState.band = BigInt(info.band || "0");
       showBoard();
       list.innerHTML = "";
-      const rows = info.window.length ? info.window : info.all;
       info.all.forEach(row => { poolLeft[row.symbol] = row.amount; });
-      rows.forEach(row => list.appendChild(poolButton(row)));
-      loadArts(rows);
+      info.all.forEach(row => list.appendChild(poolButton(row)));
+      loadArts(info.all);
     }
 
     function poolButton(row) {
@@ -3162,10 +3096,6 @@
 
     function heldCount() {
       return Object.keys(accountState.symbols).length;
-    }
-
-    function walletFull(symbol) {
-      return !holdsSymbol(symbol) && heldCount() >= accountState.slots;
     }
 
     let sendSymbol = "";
@@ -3274,98 +3204,45 @@
 
     document.getElementById("nokiaUp").addEventListener("click", () => scrollNokia(-1));
     document.getElementById("nokiaDown").addEventListener("click", () => scrollNokia(1));
-    let nokiaLetter = "";
 
-    function openNokiaDraft(secret) {
+    function openNokiaDraft() {
       const log = document.getElementById("nokiaLog");
       const draft = document.getElementById("nokiaDraft");
       log.hidden = true;
       draft.hidden = false;
       draft.value = "";
-      draft.placeholder = secret ? "passphrase" : "message, or dm: letter";
-      draft.classList.toggle("secret", !!secret);
+      draft.placeholder = "message, or coin:cat message";
       draft.focus();
     }
 
     function sendNokiaPost(text) {
-      const sym = pageSymbol();
-      if (!sym) {
-        showCmd("open a coin first");
+      if (!accountState.mine) {
+        showCmd("mint a coin before you write on the board");
         return;
       }
-      showCmd(callCmd("Post", [sym, text], ""));
-    }
-
-    async function sendNokiaLetter(text) {
-      const to = pageSymbol();
-      if (!window.nacl) {
-        showCmd("reload from http://127.0.0.1:8787/ so the crypto script loads");
-        return;
-      }
-      if (!to || !viewed || viewed.symbol !== to) {
-        showCmd("open the other creator's coin first");
-        return;
-      }
-      if (loadMail() && to === loadMail().symbol) {
-        showCmd("open another creator's coin");
-        return;
-      }
-      if (!viewed.mail || !viewed.mail.public) {
-        showCmd("that coin was made before passphrases");
-        return;
-      }
-      if (!text || text.length > 400) {
-        showCmd("write the letter after dm:");
-        return;
-      }
-      if (!loadMail()) {
-        nokiaLetter = text;
-        openNokiaDraft(true);
-        return;
-      }
-      const local = loadMail();
-      const blob = sealText(text, viewed.mail.public, local.secretBytes);
-      nokiaLetter = "";
-      showCmd(blob ? callCmd("PostMail", [to, blob], "") : "could not seal the letter");
+      showCmd(callCmd("Say", [text], ""));
     }
 
     document.getElementById("nokiaLog").addEventListener("click", () => {
       if (nokiaPin) return;
-      openNokiaDraft(false);
+      openNokiaDraft();
     });
     document.getElementById("nokiaDraft").addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || e.shiftKey) return;
       e.preventDefault();
       document.getElementById("nokiaOk").click();
     });
-    document.getElementById("nokiaOk").addEventListener("click", async () => {
+    document.getElementById("nokiaOk").addEventListener("click", () => {
       const draft = document.getElementById("nokiaDraft");
       const log = document.getElementById("nokiaLog");
       if (draft && !draft.hidden) {
         const text = draft.value.trim();
-        const waiting = draft.classList.contains("secret");
         draft.hidden = true;
         draft.value = "";
-        draft.classList.remove("secret");
-        draft.placeholder = "message, or dm: letter";
         log.hidden = false;
-        if (waiting) {
-          try {
-            await openWithPass(text);
-            await sendNokiaLetter(nokiaLetter);
-          } catch (err) {
-            showCmd(err.message || "passphrase does not open this coin");
-          }
-          return;
-        }
         if (!text) {
           nokiaPin = false;
           loadNokia(0);
-          return;
-        }
-        const dm = text.match(/^dm\s*:\s*([\s\S]*)$/i);
-        if (dm) {
-          await sendNokiaLetter(dm[1].trim());
           return;
         }
         sendNokiaPost(text);
@@ -3375,194 +3252,13 @@
       loadNokia(0);
     });
 
-    function bytesToB64(bytes) {
-      let s = "";
-      for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-      return btoa(s);
-    }
-
-    function b64ToBytes(text) {
-      const bin = atob(text);
-      const out = new Uint8Array(bin.length);
-      for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-      return out;
-    }
-
-    function loadMail() {
-      try {
-        const raw = JSON.parse(localStorage.getItem("troll-mail") || "null");
-        if (!raw || !raw.secret || !raw.public || !raw.symbol) return null;
-        raw.secretBytes = b64ToBytes(raw.secret);
-        return raw;
-      } catch (e) {
-        return null;
-      }
-    }
-
-    function saveMail(symbol, pub, secretBytes) {
-      localStorage.setItem("troll-mail", JSON.stringify({
-        symbol: symbol,
-        public: pub,
-        secret: bytesToB64(secretBytes)
-      }));
-    }
-
-    async function stretch(passphrase, salt) {
-      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(passphrase), "PBKDF2", false, ["deriveBits"]);
-      const bits = await crypto.subtle.deriveBits({
-        name: "PBKDF2",
-        salt: salt,
-        iterations: 100000,
-        hash: "SHA-256"
-      }, key, 256);
-      return new Uint8Array(bits);
-    }
-
-    async function lockSecret(secret, passphrase) {
-      const salt = nacl.randomBytes(16);
-      const nonce = nacl.randomBytes(24);
-      const key = await stretch(passphrase, salt);
-      const boxed = nacl.secretbox(secret, nonce, key);
-      const all = new Uint8Array(16 + 24 + boxed.length);
-      all.set(salt, 0);
-      all.set(nonce, 16);
-      all.set(boxed, 40);
-      return bytesToB64(all);
-    }
-
-    async function unlockSecret(locked, passphrase) {
-      const all = b64ToBytes(locked);
-      if (all.length < 41) return null;
-      const key = await stretch(passphrase, all.slice(0, 16));
-      return nacl.secretbox.open(all.slice(40), all.slice(16, 40), key);
-    }
-
-    function sealText(text, theirPub, mySecret) {
-      const nonce = nacl.randomBytes(24);
-      const boxed = nacl.box(new TextEncoder().encode(text), nonce, b64ToBytes(theirPub), mySecret);
-      if (!boxed) return "";
-      const all = new Uint8Array(24 + boxed.length);
-      all.set(nonce, 0);
-      all.set(boxed, 24);
-      return bytesToB64(all);
-    }
-
-    function unseal(blob, theirPub, mySecret) {
-      const all = b64ToBytes(blob);
-      if (all.length < 25) return "";
-      const opened = nacl.box.open(all.slice(24), all.slice(0, 24), b64ToBytes(theirPub), mySecret);
-      if (!opened) return "";
-      return new TextDecoder().decode(opened);
-    }
-
     function paintViewed() {
       if (!viewed) return;
       paintHome(viewed, viewedAmount, "");
     }
 
-    async function prepareMailbox() {
-      if (!window.nacl) throw new Error("open http://127.0.0.1:8787/ so the crypto script loads");
-      const pair = nacl.box.keyPair();
-      data.mailPub = bytesToB64(pair.publicKey);
-      data.mailLocked = await lockSecret(pair.secretKey, data.pass);
-      saveMail(data.symbol, data.mailPub, pair.secretKey);
-    }
-
-    async function openWithPass(pass) {
-      if (!window.nacl) throw new Error("open http://127.0.0.1:8787/ so the crypto script loads");
-      const sym = accountState.mine || (ownCoinSelected() ? viewed.symbol : "");
-      if (!sym) throw new Error("open your account first");
-      if (pass.length < 8) throw new Error("type the passphrase from when you made the coin");
-      let pub = "";
-      let locked = "";
-      if (viewed && viewed.symbol === sym && viewed.mail) {
-        pub = viewed.mail.public;
-        locked = viewed.mail.locked;
-      }
-      if (!locked) {
-        const one = parseOne(await fetchRender(sym));
-        if (!one || !one.mail || !one.mail.locked) throw new Error("this coin has no passphrase on it");
-        pub = one.mail.public;
-        locked = one.mail.locked;
-      }
-      const secret = await unlockSecret(locked, pass);
-      if (!secret) throw new Error("passphrase does not open this coin");
-      saveMail(sym, pub, secret);
-      paintViewed();
-    }
-
-    async function showMail() {
-      const box = document.getElementById("mailBox");
-      const row = document.getElementById("sidePassRow");
-      const claim = document.getElementById("claimBtn");
-      const sym = accountState.mine;
-      box.hidden = false;
-      claim.hidden = true;
-      if (!sym) {
-        row.hidden = true;
-        box.textContent = "this account has no coin";
-        return;
-      }
-      const local = loadMail();
-      if (!local || local.symbol !== sym) {
-        row.hidden = false;
-        box.textContent = "type the passphrase, then press mail again";
-        return;
-      }
-      row.hidden = true;
-      box.textContent = "reading...";
-      try {
-        const one = parseOne(await fetchRender(sym));
-        if (!one || !one.inbox.length) {
-          box.textContent = "no letters";
-          return;
-        }
-        const lines = [];
-        let unpaid = 0;
-        for (let i = 0; i < one.inbox.length; i++) {
-          let text = "";
-          try { text = unseal(one.inbox[i].body, one.inbox[i].sender, local.secretBytes); } catch (e) { text = ""; }
-          if (one.inbox[i].paid !== "1") unpaid++;
-          lines.push(one.inbox[i].from + "\n" + (text || "(cannot open)"));
-        }
-        if (unpaid) {
-          claim.hidden = false;
-          lines.push(unpaid + " coin" + (unpaid === 1 ? "" : "s") + " waiting");
-        }
-        box.textContent = lines.join("\n\n");
-      } catch (err) {
-        box.textContent = err.message || "could not read mail";
-      }
-    }
-
-    document.getElementById("claimBtn").addEventListener("click", () => {
-      const box = document.getElementById("mailBox");
-      box.hidden = false;
-      box.textContent = callCmd("OpenMail", [], "");
-    });
     document.getElementById("redeemBtn").addEventListener("click", () => {
-      const box = document.getElementById("mailBox");
-      box.hidden = false;
-      box.textContent = callCmd("RedeemExtra", [], "");
-    });
-    document.getElementById("mailBtn").addEventListener("click", async () => {
-      const pass = document.getElementById("sidePass").value;
-      if ((!loadMail() || loadMail().symbol !== accountState.mine) && pass) {
-        try {
-          await openWithPass(pass);
-        } catch (err) {
-          const box = document.getElementById("mailBox");
-          box.hidden = false;
-          box.textContent = err.message || "passphrase does not open this coin";
-          return;
-        }
-      }
-      showMail();
-    });
-    document.getElementById("sidePass").addEventListener("keydown", (e) => {
-      if (e.key !== "Enter") return;
-      e.preventDefault();
-      document.getElementById("mailBtn").click();
+      showCmd(callCmd("RedeemExtra", [], ""));
     });
 
     document.getElementById("poolBackBtn").addEventListener("click", () => {
@@ -3615,9 +3311,6 @@
             const parts = line.split(" ");
             info.extraKinds = Number(parts[1]) || 0;
             info.extraCoins = parts[2] || "0";
-          } else if (line.indexOf("DUE ") === 0) {
-            const parts = line.split(" ");
-            if (parts.length >= 3) info.dues.push({ symbol: parts[1], ugnot: parts[2] });
           }
         } else if (mode === "art") {
           info.art += (info.art ? "\n" : "") + line;
@@ -3685,22 +3378,8 @@
       }
       document.getElementById("homeBal").textContent = "";
       paintWallet(held);
-      paintDues(info.dues || []);
       loadBalance();
       if (!keep) await showPool("");
-    }
-
-    function paintDues(dues) {
-      const box = document.getElementById("dueList");
-      if (!box) return;
-      box.textContent = "";
-      (dues || []).forEach(due => {
-        const btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = "claim " + due.symbol + " " + formatGnot(due.ugnot);
-        btn.addEventListener("click", () => showCmd(callCmd("Claim", [due.symbol], "")));
-        box.appendChild(btn);
-      });
     }
 
     async function refreshRealm() {
@@ -3750,7 +3429,8 @@
     }
 
     function showOwnEdit(on) {
-      document.getElementById("editBtn").hidden = !on;
+      document.getElementById("newBtn").hidden = !on;
+      document.getElementById("addBtn").hidden = !on;
       document.getElementById("editHint").hidden = !on;
     }
 
@@ -3922,38 +3602,77 @@
       syncLogo(viewed.symbol, readFrame());
       paintFrameImage(readFrame());
     });
-    document.getElementById("editBtn").addEventListener("click", () => {
-      const symbol = (viewed && ownCoinSelected() && viewed.symbol) || accountState.mine;
-      if (!symbol) {
-        showCmd("you can only push edits of your own coin");
-        return;
-      }
-      const home = document.getElementById("coinHome");
-      const open = viewed && viewed.symbol === symbol && !home.hidden;
-      const unlock = () => {
-        frameEditing = true;
-        const box = document.getElementById("frame");
-        box.readOnly = false;
-        paintCloak();
-        box.focus();
-      };
-      if (!open) {
-        showCoin(symbol, poolLeft[symbol] || "").then(unlock);
-        return;
-      }
-      if (!frameEditing) {
-        unlock();
-        return;
-      }
+    function plainArt(text) {
+      return String(text || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\s+$/, "");
+    }
+    function finishWrite(mode, symbol) {
       const box = document.getElementById("frame");
-      const text = box.value.replace(/\r\n/g, "\n").replace(/\r/g, "\n").replace(/\s+$/, "");
-      const problem = artError(text);
+      const text = plainArt(box.value);
+      if (mode === "new") {
+        const problem = artError(text);
+        if (problem) {
+          showCmd(problem);
+          return;
+        }
+        showCmd(callCmd("SetArt", [symbol, text.replace(/\n/g, "\\n")], ""));
+        return;
+      }
+      const base = plainArt(addBase);
+      const head = base ? base + "\n" : "";
+      if (head && text.slice(0, head.length) !== head) {
+        showCmd("the top changed. use new to replace the page");
+        return;
+      }
+      const extra = text.slice(head.length).replace(/^\n+/, "");
+      if (!extra.trim()) {
+        showCmd("nothing to add");
+        return;
+      }
+      const problem = artError(extra) || artError(head + extra);
       if (problem) {
         showCmd(problem);
         return;
       }
-      showCmd(callCmd("SetArt", [symbol, text.replace(/\n/g, "\\n")], ""));
-    });
+      showCmd(callCmd("AddArt", [symbol, extra.replace(/\n/g, "\\n")], ""));
+    }
+    function beginWrite(mode) {
+      const symbol = (viewed && ownCoinSelected() && viewed.symbol) || accountState.mine;
+      if (!symbol) {
+        showCmd("only your own coin");
+        return;
+      }
+      const home = document.getElementById("coinHome");
+      const open = viewed && viewed.symbol === symbol && !home.hidden;
+      const go = () => {
+        const box = document.getElementById("frame");
+        if (writeMode === mode && !box.readOnly) {
+          finishWrite(mode, symbol);
+          return;
+        }
+        const current = plainArt(box.value);
+        writeMode = mode;
+        frameEditing = true;
+        box.readOnly = false;
+        if (mode === "add") {
+          addBase = current;
+          box.value = current ? current + "\n" : "";
+        } else {
+          addBase = "";
+          box.value = current;
+        }
+        paintCloak();
+        box.focus();
+        const end = box.value.length;
+        if (box.setSelectionRange) box.setSelectionRange(end, end);
+      };
+      if (!open) {
+        showCoin(symbol, poolLeft[symbol] || "").then(go);
+        return;
+      }
+      go();
+    }
+    document.getElementById("newBtn").addEventListener("click", () => beginWrite("new"));
+    document.getElementById("addBtn").addEventListener("click", () => beginWrite("add"));
     document.getElementById("poolSearchBtn").addEventListener("click", () => {
       const input = document.getElementById("poolSearch");
       if (input.hidden) {
