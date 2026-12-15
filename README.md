@@ -10,8 +10,6 @@ At the top of the page, next to skin, choose **Onyx** or **Mainnet**. The printe
 
 ## Onyx
 
-This path is not on Onyx until it is uploaded. After the package check passes, anyone can read it:
-
 https://onyx.testnets.gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/trollv2
 
 From the repository root:
