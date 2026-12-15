@@ -15,7 +15,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-PKG = "gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll"
+PKG = "gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/trollv2"
 PORT = 8787
 
 

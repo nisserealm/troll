@@ -1,9 +1,10 @@
-package troll
+package trollv2
 
 import (
 	"chain"
 	"chain/banker"
 	"chain/runtime"
+	"chain/runtime/unsafe"
 	"strconv"
 	"strings"
 
@@ -14,7 +15,7 @@ import (
 
 const (
 	templateID = "creatorcoin/v1"
-	realmPath  = "gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll"
+	realmPath  = "gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/trollv2"
 	supply     = int64(21000)
 	decimals   = 0
 	maxCoinName = 16
@@ -103,7 +104,7 @@ func Join(cur realm, name, coinName, symbol, art string) {
 
 func openSpace(cur realm, name, coinName, symbol, art string, poor bool) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	if mintedBy(caller) {
 		panic("address already minted")
 	}
@@ -492,7 +493,7 @@ func mustTick(price int64) {
 }
 
 func mustDirect() {
-	if runtime.PreviousRealm().PkgPath() != "" {
+	if unsafe.PreviousRealm().PkgPath() != "" {
 		panic("direct call only")
 	}
 }
@@ -507,16 +508,16 @@ func reservedGnot() int64 {
 	return n
 }
 
-func realmGnot() int64 {
-	b := banker.NewBanker(banker.BankerTypeRealmSend)
-	return coinAmount(b.GetCoins(runtime.CurrentRealm().Address()), "ugnot")
+func realmGnot(cur realm) int64 {
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	return coinAmount(b.GetCoins(unsafe.CurrentRealm().Address()), "ugnot")
 }
 
-func mustPoolPay(amount int64) {
+func mustPoolPay(cur realm, amount int64) {
 	if amount <= 0 {
 		panic("bad amount")
 	}
-	have := realmGnot()
+	have := realmGnot(cur)
 	hold := reservedGnot()
 	if have < hold || have-hold < amount {
 		panic("pool cannot pay")
@@ -524,7 +525,7 @@ func mustPoolPay(amount int64) {
 }
 
 func ugnotSent() int64 {
-	sent := banker.OriginSend()
+	sent := unsafe.OriginSend()
 	got := int64(0)
 	for i := 0; i < len(sent); i++ {
 		if sent[i].Denom == "ugnot" {
@@ -563,7 +564,7 @@ func joinPool(cur realm, symbol string, caller address, poor bool) {
 
 func Buy(cur realm, symbol string, amount int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	have := poolBalance(symbol)
 	if have <= 0 {
@@ -578,7 +579,7 @@ func Buy(cur realm, symbol string, amount int64) {
 	withdraw(symbol, amount)
 	credit(caller, symbol, amount)
 	if sent > cost {
-		pay(caller, sent-cost)
+		pay(cur, caller, sent-cost)
 	}
 	chain.Emit(
 		"Buy",
@@ -591,7 +592,7 @@ func Buy(cur realm, symbol string, amount int64) {
 
 func Sell(cur realm, symbol string, amount int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if poolIndex(symbol) < 0 {
 		panic("unknown coin")
@@ -601,9 +602,9 @@ func Sell(cur realm, symbol string, amount int64) {
 	}
 	fundGuide()
 	payout := quoteSellCoin(symbol, amount)
-	mustPoolPay(payout)
-	b := banker.NewBanker(banker.BankerTypeRealmSend)
-	realmAddr := runtime.CurrentRealm().Address()
+	mustPoolPay(cur, payout)
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	realmAddr := unsafe.CurrentRealm().Address()
 	if coinAmount(b.GetCoins(realmAddr), "ugnot") < payout {
 		panic("pool cannot pay")
 	}
@@ -622,7 +623,7 @@ func Sell(cur realm, symbol string, amount int64) {
 
 func Burn(cur realm, symbol string, amount int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	i := poolIndex(symbol)
 	if i < 0 {
@@ -642,7 +643,7 @@ func Burn(cur realm, symbol string, amount int64) {
 
 func Send(cur realm, symbol, to string, amount int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	to = normalizeSymbol(to)
 	sp := find(to)
@@ -668,7 +669,7 @@ func Send(cur realm, symbol, to string, amount int64) {
 
 func RedeemExtra(cur realm) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	lines := orderedHoldings(caller)
 	if len(lines) <= maxPicks {
 		panic("no extra coins")
@@ -683,9 +684,9 @@ func RedeemExtra(cur realm) {
 	for i := 0; i < len(extra); i++ {
 		payout += quoteSellCoin(extra[i].Symbol, extra[i].Amount)
 	}
-	mustPoolPay(payout)
-	b := banker.NewBanker(banker.BankerTypeRealmSend)
-	realmAddr := runtime.CurrentRealm().Address()
+	mustPoolPay(cur, payout)
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	realmAddr := unsafe.CurrentRealm().Address()
 	for i := 0; i < len(extra); i++ {
 		settleSell(extra[i].Symbol, extra[i].Amount)
 		debit(caller, extra[i].Symbol, extra[i].Amount)
@@ -702,7 +703,7 @@ func RedeemExtra(cur realm) {
 
 func SetArt(cur realm, symbol, art string) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	mustOwn(caller, symbol)
 	sp := find(symbol)
@@ -714,7 +715,7 @@ func SetArt(cur realm, symbol, art string) {
 
 func AddArt(cur realm, symbol, art string) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	mustOwn(caller, symbol)
 	sp := find(symbol)
@@ -768,7 +769,7 @@ func cleanArt(art string) string {
 
 func Say(cur realm, text string) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	from := ownSymbol(caller)
 	about, body := splitAbout(text)
 	body = cleanArt(body)
@@ -814,7 +815,7 @@ func splitAbout(text string) (string, string) {
 
 func Ask(cur realm, symbol string, coins, price int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if find(symbol) == nil {
 		panic("unknown coin")
@@ -834,7 +835,7 @@ func Ask(cur realm, symbol string, coins, price int64) {
 
 func Bid(cur realm, symbol string, coins, price int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if find(symbol) == nil {
 		panic("unknown coin")
@@ -854,14 +855,14 @@ func Bid(cur realm, symbol string, coins, price int64) {
 	book = append(book, Order{nextOrder, symbol, true, caller, price, coins, cost})
 	nextOrder++
 	if sent > cost {
-		pay(caller, sent-cost)
+		pay(cur, caller, sent-cost)
 	}
 	chain.Emit("Bid", "symbol", symbol, "coins", strconv.FormatInt(coins, 10), "price", strconv.FormatInt(price, 10))
 }
 
 func DropOrder(cur realm, id int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	for i := 0; i < len(book); i++ {
 		if book[i].ID != id {
 			continue
@@ -870,7 +871,7 @@ func DropOrder(cur realm, id int64) {
 			panic("not your order")
 		}
 		if book[i].Bid {
-			pay(caller, book[i].Lock)
+			pay(cur, caller, book[i].Lock)
 		} else if book[i].Left > 0 {
 			release(caller, book[i].Symbol, book[i].Left)
 		}
@@ -882,7 +883,7 @@ func DropOrder(cur realm, id int64) {
 
 func BuyBook(cur realm, symbol string, coins, price int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if find(symbol) == nil {
 		panic("unknown coin")
@@ -930,7 +931,7 @@ func BuyBook(cur realm, symbol string, coins, price int64) {
 		}
 		cost := room * book[idx].Price
 		release(caller, symbol, room)
-		pay(book[idx].Maker, cost)
+		pay(cur, book[idx].Maker, cost)
 		book[idx].Left -= room
 		spent += cost
 		left -= room
@@ -948,14 +949,14 @@ func BuyBook(cur realm, symbol string, coins, price int64) {
 		nextOrder++
 	}
 	if sent > spent+lock {
-		pay(caller, sent-spent-lock)
+		pay(cur, caller, sent-spent-lock)
 	}
 	chain.Emit("BuyBook", "symbol", symbol, "coins", strconv.FormatInt(coins, 10), "price", strconv.FormatInt(price, 10))
 }
 
 func SellBook(cur realm, symbol string, coins, price int64) {
 	mustDirect()
-	caller := runtime.OriginCaller()
+	caller := unsafe.OriginCaller()
 	symbol = normalizeSymbol(symbol)
 	if coins <= 0 || price <= 0 || balanceOf(caller, symbol) < coins {
 		panic("not enough coins")
@@ -977,11 +978,11 @@ func SellBook(cur realm, symbol string, coins, price int64) {
 			break
 		}
 		if unit >= 0 && (bidPrice < 0 || unit > bidPrice) {
-			n := poolSellable(symbol, price, left)
+			n := poolSellable(cur, symbol, price, left)
 			if n <= 0 {
 				break
 			}
-			givePool(caller, symbol, n)
+			givePool(cur, caller, symbol, n)
 			left -= n
 			if left == 0 {
 				break
@@ -998,13 +999,13 @@ func SellBook(cur realm, symbol string, coins, price int64) {
 		}
 		hold(caller, symbol, room)
 		release(book[idx].Maker, symbol, room)
-		pay(caller, cost)
+		pay(cur, caller, cost)
 		book[idx].Lock -= cost
 		book[idx].Left -= room
 		left -= room
 		if book[idx].Left == 0 {
 			if book[idx].Lock > 0 {
-				pay(book[idx].Maker, book[idx].Lock)
+				pay(cur, book[idx].Maker, book[idx].Lock)
 			}
 			book = append(book[:idx], book[idx+1:]...)
 		}
@@ -1035,7 +1036,7 @@ func quoteSell(amount int64) int64 {
 }
 
 func circulating() int64 {
-	vault := runtime.CurrentRealm().Address()
+	vault := unsafe.CurrentRealm().Address()
 	total := int64(0)
 	for i := 0; i < len(books); i++ {
 		have := books[i].Token.TotalSupply()
@@ -1522,7 +1523,7 @@ func poolUnitSell(symbol string) int64 {
 	return quoteSellQuoted(symbol, 1)
 }
 
-func poolSellQuote(symbol string, amount int64) int64 {
+func poolSellQuote(cur realm, symbol string, amount int64) int64 {
 	if amount <= 0 || amount > circulating() {
 		return 0
 	}
@@ -1535,7 +1536,7 @@ func poolSellQuote(symbol string, amount int64) int64 {
 	if payout > free || payout > poolGnot {
 		return 0
 	}
-	have := realmGnot()
+	have := realmGnot(cur)
 	hold := reservedGnot()
 	if have < hold || have-hold < payout {
 		return 0
@@ -1543,7 +1544,7 @@ func poolSellQuote(symbol string, amount int64) int64 {
 	return payout
 }
 
-func poolSellable(symbol string, price, max int64) int64 {
+func poolSellable(cur realm, symbol string, price, max int64) int64 {
 	if price <= 0 || max <= 0 {
 		return 0
 	}
@@ -1559,7 +1560,7 @@ func poolSellable(symbol string, price, max int64) int64 {
 	best := int64(0)
 	for lo <= hi {
 		mid := (lo + hi) / 2
-		payout := poolSellQuote(symbol, mid)
+		payout := poolSellQuote(cur, symbol, mid)
 		if payout > 0 && payout/mid >= price {
 			best = mid
 			lo = mid + 1
@@ -1570,12 +1571,12 @@ func poolSellable(symbol string, price, max int64) int64 {
 	return best
 }
 
-func givePool(caller address, symbol string, n int64) {
+func givePool(cur realm, caller address, symbol string, n int64) {
 	fundGuide()
 	payout := quoteSellCoin(symbol, n)
-	mustPoolPay(payout)
-	b := banker.NewBanker(banker.BankerTypeRealmSend)
-	realmAddr := runtime.CurrentRealm().Address()
+	mustPoolPay(cur, payout)
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	realmAddr := unsafe.CurrentRealm().Address()
 	settleSell(symbol, n)
 	debit(caller, symbol, n)
 	deposit(symbol, n)
@@ -1611,7 +1612,7 @@ func credit(owner address, symbol string, amount int64) {
 	if amount <= 0 {
 		return
 	}
-	move(symbol, runtime.CurrentRealm().Address(), owner, amount)
+	move(symbol, unsafe.CurrentRealm().Address(), owner, amount)
 	noteOut(symbol, amount)
 }
 
@@ -1619,7 +1620,7 @@ func debit(owner address, symbol string, amount int64) {
 	if amount <= 0 {
 		return
 	}
-	move(symbol, owner, runtime.CurrentRealm().Address(), amount)
+	move(symbol, owner, unsafe.CurrentRealm().Address(), amount)
 	noteOut(symbol, -amount)
 }
 
@@ -1627,14 +1628,14 @@ func hold(owner address, symbol string, amount int64) {
 	if amount <= 0 || balanceOf(owner, symbol) < amount {
 		panic("not enough coins")
 	}
-	move(symbol, owner, runtime.CurrentRealm().Address(), amount)
+	move(symbol, owner, unsafe.CurrentRealm().Address(), amount)
 }
 
 func release(owner address, symbol string, amount int64) {
 	if amount <= 0 {
 		return
 	}
-	vault := runtime.CurrentRealm().Address()
+	vault := unsafe.CurrentRealm().Address()
 	free := balanceOf(vault, symbol) - poolBalance(symbol)
 	if free < amount {
 		panic("escrow short")
@@ -1686,7 +1687,7 @@ func mintGRC(cur realm, symbol string) {
 		panic("already minted")
 	}
 	token, ledger := grc20.NewToken(grcName(symbol), symbol, decimals, nextTokenID.Next(), cur)
-	vault := runtime.CurrentRealm().Address()
+	vault := unsafe.CurrentRealm().Address()
 	checkErr(ledger.Mint(vault, supply))
 	path := grc20reg.Register(cross(cur), token, symbol)
 	books = append(books, coinBook{symbol, path, token, ledger})
@@ -1732,7 +1733,7 @@ func checkErr(err error) {
 func Transfer(cur realm, symbol string, to address, amount int64) {
 	symbol = normalizeSymbol(symbol)
 	from := cur.Previous().Address()
-	vault := runtime.CurrentRealm().Address()
+	vault := unsafe.CurrentRealm().Address()
 	if from == vault || to == vault {
 		panic("use the pool")
 	}
@@ -1757,7 +1758,7 @@ func Approve(cur realm, symbol string, spender address, amount int64) {
 
 func TransferFrom(cur realm, symbol string, from, to address, amount int64) {
 	symbol = normalizeSymbol(symbol)
-	vault := runtime.CurrentRealm().Address()
+	vault := unsafe.CurrentRealm().Address()
 	if from == vault || to == vault {
 		panic("use the pool")
 	}
@@ -2255,12 +2256,12 @@ func mul(a, b int64) int64 {
 	return a * b
 }
 
-func pay(to address, amount int64) {
+func pay(cur realm, to address, amount int64) {
 	if amount <= 0 {
 		return
 	}
-	b := banker.NewBanker(banker.BankerTypeRealmSend)
-	b.SendCoins(runtime.CurrentRealm().Address(), to, chain.Coins{chain.NewCoin("ugnot", amount)})
+	b := banker.NewBanker(banker.BankerTypeRealmSend, cur)
+	b.SendCoins(unsafe.CurrentRealm().Address(), to, chain.Coins{chain.NewCoin("ugnot", amount)})
 }
 
 func renderFeed(path string) string {

@@ -4,9 +4,9 @@ A coin is a user. The user is a coin.
 
 Each address mints one coin. That coin is their page: a name, a ticker, and a picture. The creator can replace that picture, or add text under it. Other people can read the page, buy the coin, and leave a short note.
 
-Realm: `gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll`
+Realm: `gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/trollv2`
 
-On Onyx, after it is uploaded: https://onyx.testnets.gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll
+On Onyx, after it is uploaded: https://onyx.testnets.gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/trollv2
 
 The picture page is not this folder. From the folder above this one, run `python3 serve.py` and open http://127.0.0.1:8787/ . The page writes the `gnokey` command. You paste it. The page does not spend for you.
 
@@ -22,7 +22,7 @@ A full mint sends 11 gnot the first time. You receive 100 of your own coin. The 
 
 A small mint sends less and receives 7 of your own coin only. The page shows the amount the realm is asking for. Later mints cost more as the pool follows its growth line. Pay the amount in the command, not an old number from this file.
 
-Each mint also registers the coin as a GRC20. The path is `gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll.TICKER`. Another realm, including GnoSwap, can transfer that coin. Opening a pool there is a separate step and costs 100 GNS. Coins sent straight to this realm do not join the pool.
+Each mint also registers the coin as a GRC20. The path is `gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/trollv2.TICKER`. Another realm, including GnoSwap, can transfer that coin. Opening a pool there is a separate step and costs 100 GNS. Coins sent straight to this realm do not join the pool.
 
 ## The pool
 
@@ -36,17 +36,17 @@ Only the owner can change a coin's page. Anyone who has minted can write on the 
 
 ## Upload
 
-From this folder, with the key whose address is `g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd`:
+From this folder, with the key whose address is `g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj`:
 
 ```bash
 gnokey maketx addpkg \
-  -pkgpath "gno.land/r/g1r2jdn3l7xs56v05u44e48sk4lt0753f6vgxlgd/troll" \
+  -pkgpath "gno.land/r/g1hch7wujf2yq0jwauaucjn3xrzckf4t7ezha2hj/trollv2" \
   -pkgdir "." \
   -gas-fee 10000000ugnot \
   -gas-wanted 80000000 \
   -broadcast \
   -chainid onyx-1 \
-  -remote https://rpc.onyx.testnets.gno.land:443 \
+  -remote https://onyx.rpc.onbloc.xyz \
   YOURKEY
 ```
 
